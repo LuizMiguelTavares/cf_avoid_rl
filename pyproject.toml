@@ -1,0 +1,38 @@
+[project]
+name = "crazyflie-rl-obstacles"
+version = "0.1.0"
+description = "Obstacle avoidance for the Crazyflie with reinforcement learning in Crazyflow."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Commit fixo do crazyflow (o mesmo do flight_assignment_dcq)
+    "crazyflow @ git+https://github.com/learnsyslab/crazyflow@d1291b0",
+    "numpy",
+    "jax",
+    "flax",
+    "optax",
+    "gymnasium",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+# Treino na GPU (RTX 4070): `uv sync --extra gpu`
+gpu = ["jax[cuda12]"]
+
+[dependency-groups]
+dev = ["ruff", "pytest", "matplotlib", "ipykernel"]
+
+[build-system]
+requires = ["setuptools>=61.0.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["crazyflie_rl_obstacles*"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# O ROS Jazzy no PYTHONPATH registra plugins do pytest que quebram fora do colcon
+addopts = "-p no:launch_testing -p no:launch_ros -p no:ament_copyright -p no:ament_xmllint -p no:ament_flake8 -p no:ament_pep257 -p no:ament_lint"
