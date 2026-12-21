@@ -1,4 +1,4 @@
-# crazyflie_rl_obstacles
+# cf_avoid_rl
 
 Obstacle avoidance for the Crazyflie 2.1 Brushless with reinforcement learning, trained in
 [Crazyflow](https://github.com/learnsyslab/crazyflow) (JAX, thousands of parallel environments)
@@ -31,7 +31,7 @@ uv run python scripts/smoke_test.py --num-envs 1024   # random actions, throughp
 
 | Path | Content |
 |---|---|
-| `crazyflie_rl_obstacles/envs/obstacle_avoidance_env.py` | `ObstacleAvoidanceEnv` (gym id `CrazyflieObstacleAvoidance-v0`) |
+| `cf_avoid_rl/envs/obstacle_avoidance_env.py` | `ObstacleAvoidanceEnv` (gym id `CrazyflieObstacleAvoidance-v0`) |
 | `scripts/` | training, evaluation and utility scripts |
 | `configs/` | experiment configs |
 | `tests/` | pytest suite |

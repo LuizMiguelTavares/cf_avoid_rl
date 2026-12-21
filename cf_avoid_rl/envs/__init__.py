@@ -1,6 +1,6 @@
 from gymnasium.envs.registration import register
 
-from crazyflie_rl_obstacles.envs.obstacle_avoidance_env import ObstacleAvoidanceEnv
+from cf_avoid_rl.envs.obstacle_avoidance_env import ObstacleAvoidanceEnv
 
 __all__ = ["ObstacleAvoidanceEnv"]
 

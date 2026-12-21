@@ -1,7 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
 
-from crazyflie_rl_obstacles.envs import ObstacleAvoidanceEnv
+from cf_avoid_rl.envs import ObstacleAvoidanceEnv
 
 
 def test_reset_and_step_shapes():

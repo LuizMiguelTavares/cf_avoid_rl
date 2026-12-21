@@ -10,7 +10,7 @@ import time
 import jax
 import numpy as np
 
-from crazyflie_rl_obstacles.envs import ObstacleAvoidanceEnv
+from cf_avoid_rl.envs import ObstacleAvoidanceEnv
 
 
 def main(num_envs: int, steps: int, device: str):
