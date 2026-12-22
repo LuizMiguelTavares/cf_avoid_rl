@@ -15,6 +15,7 @@ class DroneConfig:
     max_yaw_rate: float
     min_collective_acceleration: float
     max_collective_acceleration: float
+    attitude_leveling: bool
 
 
 @dataclass

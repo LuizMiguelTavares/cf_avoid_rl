@@ -75,9 +75,12 @@ steps are kept short on purpose and get refined when we reach them.
 
 - `cf_avoid_rl/envs/drone_env.py`, adapted from crazyflow_experiments (MIT notice kept):
   `cf21B_500`, `first_principles`, body-rate control, simulation at 500 Hz, policy at 100 Hz, action
-  scaling with 0 = hover.
-- **Tests:** `reset` and `step` under `jit` and `vmap`; same seed gives the same rollout; zero action
-  keeps the drone close to hover.
+  scaling with 0 = hover. Functions take and return Crazyflow's `SimData`; resets start the motors at
+  hover speed.
+- **Decided:** attitude leveling off (moved here from step 13): Crazyflow's Mellinger terms stopped
+  steady roll commands, unlike the real drone.
+- **Tests:** scan under `jit`; zero action hovers; roll and yaw rates are tracked; resets touch only
+  the masked environments; same actions give the same flight; CPU and GPU agree.
 - **Done when:** tests pass and the throughput (environment steps per second) is measured.
 
 ### Step 6. Obstacle avoidance environment
@@ -144,8 +147,8 @@ steps are kept short on purpose and get refined when we reach them.
 
 ### Step 13. Sim to real
 
-- Pure rate tracking (`kR` and `ki_m` set to zero); calibrate rate response, thrust, mass and delay
-  from the flight logs; replay test; domain randomization; retrain.
+- Calibrate rate response, thrust, mass and delay from the flight logs (pure rate tracking is
+  already on since step 5); replay test; domain randomization; retrain.
 
 ### Step 14. Deploy and hardware in the loop (other repository)
 

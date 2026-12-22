@@ -105,6 +105,7 @@ drone.
 | Body-rate limits | ±3 rad/s roll and pitch, ±1.5 rad/s yaw (real yaw responds slower) |
 | Collective acceleration | 8 to 18 m/s² (range where the real thrust curve is valid) |
 | Collision radius | 0.1 m (motors 5 cm from the center, plus propeller and guard) |
+| Attitude leveling | off: pure body-rate tracking, like the real drone (section 12) |
 | Sim-to-real calibration | section 12 |
 
 - Actions in rad/s and m/s² do not depend on mass, so the network interface stays the same across
@@ -356,7 +357,9 @@ are generated **once**, with everything precomputed, and saved in banks.
 - The real drone runs the **PID in body-rate mode**, with the yaw rate going straight to the rate
   loop (firmware modification).
 - Crazyflow's `body_rate` mode imitates the Mellinger controller, with attitude terms that level the
-  drone: set `kR` and `ki_m` to zero for pure rate tracking, like the real drone.
+  drone: a steady 0.9 rad/s roll command stops after 7.4°. Since step 5 these terms are off
+  (`attitude_leveling: false`, `kR` and `ki_m` set to zero), so the simulated drone tracks body
+  rates like the real one (0.90 rad/s held).
 - Calibrate only what dominates the behavior: rate-loop response per axis (delay and time
   constant), thrust curve and maximum, mass, and total command delay.
 - Randomize around these values (±10 to 20%) and add observation noise.
