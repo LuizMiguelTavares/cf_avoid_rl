@@ -5,18 +5,17 @@ description = "Obstacle avoidance for the Crazyflie with reinforcement learning 
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    # Commit fixo do crazyflow (o mesmo do flight_assignment_dcq)
+    # Pinned crazyflow commit (the same as flight_assignment_dcq)
     "crazyflow @ git+https://github.com/learnsyslab/crazyflow@d1291b0",
     "numpy",
     "jax",
     "flax",
     "optax",
-    "gymnasium",
     "pyyaml",
 ]
 
 [project.optional-dependencies]
-# Treino na GPU (RTX 4070): `uv sync --extra gpu`
+# Training on the GPU: `uv sync --extra gpu`
 gpu = ["jax[cuda12]"]
 
 [dependency-groups]
@@ -34,5 +33,6 @@ line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# O ROS Jazzy no PYTHONPATH registra plugins do pytest que quebram fora do colcon
+# ROS Jazzy on the PYTHONPATH registers pytest plugins that break outside colcon
 addopts = "-p no:launch_testing -p no:launch_ros -p no:ament_copyright -p no:ament_xmllint -p no:ament_flake8 -p no:ament_pep257 -p no:ament_lint"
+markers = ["slow: long tests, skipped in CI"]

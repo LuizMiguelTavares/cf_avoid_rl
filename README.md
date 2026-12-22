@@ -1,45 +1,43 @@
 # cf_avoid_rl
 
-Obstacle avoidance for the Crazyflie 2.1 Brushless with reinforcement learning, trained in
-[Crazyflow](https://github.com/learnsyslab/crazyflow) (JAX, thousands of parallel environments)
-and meant to fly in the lab with OptiTrack.
+[![CI](https://github.com/LuizMiguelTavares/cf_avoid_rl/actions/workflows/ci.yaml/badge.svg)](https://github.com/LuizMiguelTavares/cf_avoid_rl/actions/workflows/ci.yaml)
 
-## Plan
+Obstacle avoidance and trajectory planning for the Crazyflie 2.1 Brushless with reinforcement
+learning. Policies are trained in [Crazyflow](https://github.com/learnsyslab/crazyflow) (JAX,
+thousands of drones in parallel on one GPU) and flown in the lab with OptiTrack.
 
-1. **Simulation, known obstacles**: the policy observes the drone state, the goal and the relative
-   position of each obstacle (in the lab both come from OptiTrack). ← *current stage*
-2. Train with PPO on the GPU, evaluate against the MPPI baseline of
-   `crazyflow_experiments/mppi_obstacles`.
-3. Sim-to-real: same pipeline as `flight_assignment_dcq` (ROS 2, crazyflie_server, CrazySim first,
-   then the real drone with obstacle poses from `/natnet_ros/...`).
+The policy commands body rates and collective thrust, and sees the obstacles through a simulated
+Ouster-like lidar (analytic ray casting against ellipsoids).
+
+- [docs/design.md](docs/design.md): the decisions and their reasons.
+- [docs/implementation_plan.md](docs/implementation_plan.md): the order in which they are built.
 
 ## Setup
 
+Requires [uv](https://docs.astral.sh/uv/).
+
 ```bash
-uv sync               # CPU
-uv sync --extra gpu   # JAX with CUDA 12
+uv sync               # CPU only
+uv sync --extra gpu   # JAX with CUDA 12, for training
 ```
 
-## Usage
+## Checks
+
+The same checks run in CI on every push.
 
 ```bash
-uv run pytest                                    # tests
-uv run python scripts/smoke_test.py --num-envs 1024   # random actions, throughput
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest -m "not slow"
 ```
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `cf_avoid_rl/envs/obstacle_avoidance_env.py` | `ObstacleAvoidanceEnv` (gym id `CrazyflieObstacleAvoidance-v0`) |
-| `scripts/` | training, evaluation and utility scripts |
-| `configs/` | experiment configs |
+| `cf_avoid_rl/sensors/` | analytic ray casting (simulated lidar) |
 | `tests/` | pytest suite |
+| `docs/` | design and implementation plan |
 
-## Environment (v0)
-
-- Drone `cf21B_500`, attitude control at 50 Hz, `so_rpy` dynamics.
-- Start in x ∈ [-1.8, -1.5], goal in x ∈ [1.5, 1.8], `n_obstacles` vertical cylinders
-  (r = 0.15 m) between them. Collision is analytic (horizontal distance to the cylinder axis).
-- Episode ends on collision, ground contact or leaving the arena (reward -10).
-- Reward (first draft): `exp(-d_goal) - 2 * max(0, margin - clearance)`.
+The rest of the layout (task, environment, PPO, scripts, configs) is described in the design and is
+added step by step.

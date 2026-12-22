@@ -317,7 +317,6 @@ dependencies = [
     { name = "crazyflow" },
     { name = "flax", version = "0.12.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "flax", version = "0.12.12", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "gymnasium" },
     { name = "jax", version = "0.10.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "jax", version = "0.12.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -344,7 +343,6 @@ dev = [
 requires-dist = [
     { name = "crazyflow", git = "https://github.com/learnsyslab/crazyflow?rev=d1291b0" },
     { name = "flax" },
-    { name = "gymnasium" },
     { name = "jax" },
     { name = "jax", extras = ["cuda12"], marker = "extra == 'gpu'" },
     { name = "numpy" },
