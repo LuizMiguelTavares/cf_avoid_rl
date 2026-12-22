@@ -234,7 +234,13 @@ Active obstacles go 0 → 2 → 4 → 6 → 8 → 10; the level goes up when the
 - Distances are clipped to the range and normalized as distance / range, in [0, 1] (1 = nothing
   within range).
 - Real-sensor effects for later: noise and minimum range.
-- **Test:** compare our ray casting with `mjx.ray` on the same ellipsoids.
+- **Test:** compare our ray casting with MuJoCo's (`mj_ray`, the float64 C version of `mjx.ray`)
+  on the same ellipsoids.
+- **Many obstacles (later):** cost grows with the obstacle count (4096 drones, 16 rays per sector:
+  1.6 ms with 10 obstacles, 9.4 ms with 50). For large arenas, cast rays only against the K
+  obstacles that may be nearest, ranked by a lower bound on the distance to each ellipsoid's surface
+  (works for poles too); nearest 10 of 100 costs the same as 10. Count how often more than K
+  obstacles are within range. Not needed while the arena holds 10 obstacles.
 
 ## 8. Path check and scenario banks
 

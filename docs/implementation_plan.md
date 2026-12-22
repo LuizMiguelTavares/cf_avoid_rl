@@ -27,7 +27,7 @@ steps are kept short on purpose and get refined when we reach them.
 - **Decides:** one ray per sector, or the minimum over several rays per sector (proposal: one ray to
   start).
 - **Tests:** hand-made cases (sphere straight ahead, wall at a known distance, nothing in range
-  gives 1); comparison with `mjx.ray` on random ellipsoids.
+  gives 1); comparison with MuJoCo's `mj_ray` on random ellipsoids.
 - **Done when:** tests pass, and the cost of 4096 drones × 256 rays × 10 obstacles is measured.
 
 ### Step 2. Clean slate and CI
