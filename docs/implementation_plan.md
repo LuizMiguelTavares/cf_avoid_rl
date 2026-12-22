@@ -1,0 +1,159 @@
+# Implementation plan
+
+The order in which we build what [design.md](design.md) describes. Near steps are detailed; later
+steps are kept short on purpose and get refined when we reach them.
+
+## How we work
+
+- One step at a time, on `main`.
+- For each step:
+  1. Claude describes the files and functions it will write.
+  2. The user agrees or adjusts.
+  3. Code and tests are written.
+  4. The user reviews.
+  5. One commit, or a few small ones.
+- A step is finished only when its **Done when** check passes.
+- Open items from the design are decided in the step that needs them (**Decides**).
+
+## Phase 1: building blocks (no simulator, no RL)
+
+### Step 1. Ray casting sensor
+
+- `cf_avoid_rl/sensors/raycast.py`: ray-ellipsoid and ray-plane intersection; the `omni` pattern
+  (32 azimuths × 8 rings in ±45°); a function that returns the 256 normalized distances for one drone
+  pose, the obstacles and the arena.
+- Takes plain arrays (centers, semi-axes, rotations, active mask), not task types, so deploy and
+  other simulators can reuse it.
+- **Decides:** one ray per sector, or the minimum over several rays per sector (proposal: one ray to
+  start).
+- **Tests:** hand-made cases (sphere straight ahead, wall at a known distance, nothing in range
+  gives 1); comparison with `mjx.ray` on random ellipsoids.
+- **Done when:** tests pass, and the cost of 4096 drones × 256 rays × 10 obstacles is measured.
+
+### Step 2. Clean slate and CI
+
+- Remove the first-commit environment, its test, its gym registration and `scripts/smoke_test.py`.
+- README: short description and a link to the design.
+- `.github/workflows/ci.yaml`: `uv sync`, `ruff check`, `ruff format --check`,
+  `pytest -m "not slow"`.
+- **Done when:** CI is green on GitHub.
+
+### Step 3. Obstacles
+
+- `cf_avoid_rl/tasks/obstacles.py`: the `Obstacles` type (center, semi-axes, rotation, velocity,
+  active mask), `move_obstacles`, collision test with the drone radius, and an approximate clearance
+  (for the proximity reward and the minimum-clearance metric).
+- **Decides:** clearance approximation; Brushless collision radius (0.1 m proposed).
+- **Tests:** collision inside, outside and at the edge; clearance against a brute-force reference;
+  `move_obstacles` with zero velocity changes nothing.
+- **Done when:** tests pass.
+
+### Step 4. Configuration, path check and scenario banks
+
+- First Hydra configs and their dataclasses: `drone/cf21B_500`, `arena/lab`, `sensor/omni`, and
+  obstacle sizes and curriculum levels in `task/`.
+- `cf_avoid_rl/tasks/path_check.py`: voxel grid and breadth-first search; returns whether a path
+  exists and its shortest length.
+- `scripts/generate_scenarios.py`: samples start, goal and obstacles for each curriculum level, keeps
+  only scenarios with a path, and saves the training banks and the 500-scenario evaluation set in
+  `scenarios/`. Runs once.
+- `scripts/plot_scenarios.py`: top and side views, to look at the scenarios.
+- **Decides:** start and goal ranges, ellipsoid size ranges, grid resolution, bank size per level.
+- **New dependencies:** hydra-core, scipy.
+- **Tests:** a wall of poles gives no path; a wall with a gap gives a path; an empty arena gives a
+  shortest length close to the straight-line distance.
+- **Done when:** banks are saved and the plots of random scenarios look right.
+
+## Phase 2: environment
+
+### Step 5. Functional drone environment
+
+- `cf_avoid_rl/envs/drone_env.py`, adapted from crazyflow_experiments (MIT notice kept):
+  `cf21B_500`, `first_principles`, body-rate control, simulation at 500 Hz, policy at 100 Hz, action
+  scaling with 0 = hover.
+- **Tests:** `reset` and `step` under `jit` and `vmap`; same seed gives the same rollout; zero action
+  keeps the drone close to hover.
+- **Done when:** tests pass and the throughput (environment steps per second) is measured.
+
+### Step 6. Obstacle avoidance environment
+
+- `cf_avoid_rl/envs/obstacle_avoidance_env.py`: `reset` draws a scenario from the bank; `step` moves
+  the obstacles, casts the rays, builds the observation, checks terminations and computes the reward.
+- `tasks/observations.py` (6 parts, 278 numbers), `tasks/terminations.py` (success at 0.10 m,
+  collision, out of arena, 10 s truncation), `tasks/rewards.py` with the first three terms
+  (`progress`, `goal_reached`, `crash`).
+- **Tests:** observation size and frames for a known pose; each termination; reward signs; automatic
+  reset.
+- **Done when:** tests pass and a random-action rollout runs inside `lax.scan`.
+
+### Step 7. Straight-line baseline and evaluation
+
+- `cf_avoid_rl/baselines/straight_line.py`: a simple controller that flies straight to the goal with
+  the same action interface (body rates and thrust).
+- `scripts/evaluate.py`: runs any policy on the evaluation set, writes the metrics (success,
+  collision, minimum clearance, time to goal, path efficiency) to CSV and plots trajectories.
+- **Decides:** where the analysis code lives.
+- **Done when:** with 0 obstacles the straight-line controller reaches the goal in about 100% of the
+  scenarios. This validates dynamics, action scaling, success and terminations before any RL. With
+  obstacles, its numbers are the first baseline.
+
+## Phase 3: learning
+
+### Step 8. PPO
+
+- `cf_avoid_rl/agents/ppo.py`: separate actor and critic, [256, 256], tanh, small last actor layer.
+- `cf_avoid_rl/training/ppo_trainer.py`: rollout, GAE with time-limit bootstrap and update, all in
+  one `lax.scan`; observation normalization.
+- **Tests:** GAE against a hand-computed example, with and without truncation; one update without
+  NaN; determinism.
+- **Done when:** with 0 obstacles the policy learns to reach the goal (success above 90% on the
+  level-0 evaluation scenarios).
+
+### Step 9. Training script and logging
+
+- `scripts/train.py` with Hydra; `ppo/` and `experiment/` groups; chunked `scan` with logging
+  between chunks; wandb and CSV; several seeds with `vmap`; checkpoints in `results/`.
+- **New dependency:** wandb.
+- **Done when:** 3 seeds in parallel show up live in wandb, the CSV is written, and a training run
+  resumes from a checkpoint.
+
+### Step 10. Curriculum and first real result
+
+- Curriculum on the number of active obstacles (0 to 10), driven by the success rate.
+- **Decides:** averaging window.
+- **Done when:** a trained policy is evaluated on the full evaluation set and compared with the
+  straight-line baseline.
+
+### Step 11. Remaining reward terms
+
+- Add `obstacle_proximity`, `yaw_alignment`, `body_rate` and `action_change` one at a time; compare
+  each with 3 to 5 seeds on the fixed metrics.
+- **Done when:** the effect of each term is recorded (ablation table).
+
+## Phase 4: toward the real drone
+
+### Step 12. Export
+
+- `scripts/export_policy.py`: `weights.npz`, `policy.yaml`, raw-state test cases.
+- **Done when:** a plain NumPy forward pass reproduces the exported actions.
+
+### Step 13. Sim to real
+
+- Pure rate tracking (`kR` and `ki_m` set to zero); calibrate rate response, thrust, mass and delay
+  from the flight logs; replay test; domain randomization; retrain.
+
+### Step 14. Deploy and hardware in the loop (other repository)
+
+- ROS 2 node with the NumPy observation and ray casting, checked against the exported test cases;
+  flights in OptiTrack with virtual obstacles.
+
+## Phase 5: paper
+
+### Step 15. Experiments
+
+- Tune the MPPI baseline; 10 seeds; fixed evaluation set; bootstrap confidence intervals and
+  tolerance intervals; figures; all real flights reported.
+
+## After this project
+
+- Moving obstacles ([design.md, section 6.4](design.md#64-preparing-for-moving-obstacles)).
