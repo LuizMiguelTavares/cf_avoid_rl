@@ -101,6 +101,19 @@ class DroneEnv:
         )
         return jnp.concatenate([body_rates, (self.mass * acceleration)[..., None]], axis=-1)
 
+    def action_from_commands(self, body_rates: Array, acceleration: Array) -> Array:
+        """The action in [-1, 1] for these body rates (rad/s) and collective acceleration (m/s²).
+
+        The inverse of `scale_action`; commands beyond the limits are clipped.
+        """
+        rates = body_rates / self.max_body_rates
+        thrust = jnp.where(
+            acceleration < self.gravity,
+            (acceleration - self.gravity) / (self.gravity - self.min_acceleration),
+            (acceleration - self.gravity) / (self.max_acceleration - self.gravity),
+        )
+        return jnp.clip(jnp.concatenate([rates, thrust[..., None]], axis=-1), -1.0, 1.0)
+
     def reset(
         self,
         data: SimData,

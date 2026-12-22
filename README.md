@@ -34,6 +34,17 @@ uv run python scripts/view_scenarios.py scenarios/small/train.npz \
     --obstacles 10 --measure narrowest_passage --decile 10        # 3D page in results/plots/
 ```
 
+## Evaluation
+
+Every evaluation scenario is flown once, all at the same time; the results are written to
+`results/evaluation/<policy>/`.
+
+```bash
+uv run python scripts/evaluate.py policy=straight_line
+uv run python scripts/view_scenarios.py scenarios/evaluation.npz \
+    --results results/evaluation/straight_line --obstacles 6 --outcome collided
+```
+
 ## Checks
 
 The same checks run in CI on every push.
@@ -51,10 +62,12 @@ uv run pytest -m "not slow"
 | `cf_avoid_rl/sensors/` | analytic ray casting (simulated lidar) |
 | `cf_avoid_rl/tasks/` | obstacles, scenarios, path check, observation parts, terminations, rewards |
 | `cf_avoid_rl/envs/` | the Crazyflie in Crazyflow and the obstacle avoidance environment |
+| `cf_avoid_rl/baselines/` | hand-written policies (straight line to the goal) |
+| `cf_avoid_rl/evaluation.py` | every evaluation scenario once, behavioural metrics |
 | `cf_avoid_rl/geometry.py` | element-wise vector math shared by the sensor and the task |
 | `cf_avoid_rl/config.py` | schemas of the configuration files |
-| `configs/` | Hydra configuration (drone, arena, sensor, task, reward) |
-| `scripts/` | generate, plot and view scenarios |
+| `configs/` | Hydra configuration (drone, arena, sensor, task, reward, evaluation) |
+| `scripts/` | generate, plot and view scenarios; evaluate policies |
 | `tests/` | pytest suite |
 | `docs/` | design and implementation plan |
 

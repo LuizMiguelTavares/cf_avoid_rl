@@ -3,60 +3,19 @@
 The test bank holds one hand-made scenario per level, so resetting at a level picks a situation.
 """
 
-from pathlib import Path
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from omegaconf import OmegaConf
+from scenario_helpers import make_env, make_scenario
 
-from cf_avoid_rl.config import ArenaConfig, DroneConfig, RewardConfig, SensorConfig, TaskConfig
 from cf_avoid_rl.envs.obstacle_avoidance_env import ObstacleAvoidanceEnv
-from cf_avoid_rl.tasks.obstacles import Obstacles
-from cf_avoid_rl.tasks.scenarios import Scenario, rotation_from_euler, stack_scenarios
+from cf_avoid_rl.tasks.scenarios import rotation_from_euler, stack_scenarios
 
-CONFIGS = Path(__file__).parents[1] / "configs"
-MAX_OBSTACLES = 10
 NUM_ENVS = 2
 HOVER = jnp.zeros((NUM_ENVS, 4))
 
 OPEN_ROOM, NEAR_GOAL, INSIDE_OBSTACLE, NEAR_FLOOR, MOVING_TO_GOAL = range(5)
-
-
-def load(group: str, name: str, schema):
-    """A configuration file, checked against its dataclass."""
-    file = OmegaConf.load(CONFIGS / group / f"{name}.yaml")
-    return OmegaConf.to_object(OmegaConf.merge(OmegaConf.structured(schema), file))
-
-
-def make_scenario(level, start, goal, yaw=0.0, velocity=(0.0, 0.0, 0.0), sphere=None) -> Scenario:
-    """A hand-made scenario, with at most one spherical obstacle (center, radius)."""
-    centers, semi_axes = np.full((MAX_OBSTACLES, 3), 1000.0), np.ones((MAX_OBSTACLES, 3))
-    active = np.zeros(MAX_OBSTACLES, dtype=bool)
-    if sphere is not None:
-        centers[0], semi_axes[0], active[0] = sphere[0], sphere[1], True
-    start, goal = np.array(start, dtype=float), np.array(goal, dtype=float)
-    return Scenario(
-        level=np.int32(level),
-        start_position=start,
-        start_rotation=rotation_from_euler(0.0, 0.0, yaw),
-        start_velocity=np.array(velocity, dtype=float),
-        start_angular_velocity=np.zeros(3),
-        goal=goal,
-        obstacles=Obstacles(
-            centers=centers,
-            semi_axes=semi_axes,
-            rotations=np.tile(np.eye(3), (MAX_OBSTACLES, 1, 1)),
-            velocities=np.zeros((MAX_OBSTACLES, 3)),
-            active=active,
-        ),
-        shortest_path_length=np.linalg.norm(goal - start),
-        straight_line_blocked=False,
-        tortuosity=1.0,
-        narrowest_passage=np.inf,
-        angle_over_length=0.0,
-    )
 
 
 @pytest.fixture(scope="module")
@@ -72,16 +31,7 @@ def env() -> ObstacleAvoidanceEnv:
             make_scenario(MOVING_TO_GOAL, [0.0, 0.0, 1.5], [2.0, 0.0, 1.5], velocity=(1.0, 0, 0)),
         ]
     )
-    return ObstacleAvoidanceEnv(
-        load("drone", "cf21B_500", DroneConfig),
-        load("arena", "lab", ArenaConfig),
-        load("sensor", "omni", SensorConfig),
-        load("task", "obstacle_avoidance", TaskConfig),
-        load("reward", "first_training", RewardConfig),
-        bank,
-        NUM_ENVS,
-        device="cpu",
-    )
+    return make_env(bank, NUM_ENVS)
 
 
 @pytest.fixture(scope="module")
@@ -200,12 +150,4 @@ def test_bank_must_be_in_level_order():
         ]
     )
     with pytest.raises(ValueError, match="level order"):
-        ObstacleAvoidanceEnv(
-            load("drone", "cf21B_500", DroneConfig),
-            load("arena", "lab", ArenaConfig),
-            load("sensor", "omni", SensorConfig),
-            load("task", "obstacle_avoidance", TaskConfig),
-            load("reward", "first_training", RewardConfig),
-            shuffled,
-            NUM_ENVS,
-        )
+        make_env(shuffled, NUM_ENVS)

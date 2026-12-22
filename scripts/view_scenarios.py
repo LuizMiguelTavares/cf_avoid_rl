@@ -5,6 +5,12 @@
 
 The path is drawn as a tube as wide as the drone: where the tube touches an obstacle, the drone
 passes that close. Pick another scenario in the menu at the top left.
+
+With --results (a folder written by scripts/evaluate.py, for the same bank) the flown trajectories
+are drawn too, and --outcome picks scenarios that ended that way:
+
+    uv run python scripts/view_scenarios.py scenarios/evaluation.npz \
+        --results results/evaluation/straight_line --obstacles 6 --outcome collided
 """
 
 import argparse
@@ -15,6 +21,7 @@ import numpy as np
 import plotly.graph_objects as go
 from omegaconf import OmegaConf
 
+from cf_avoid_rl.evaluation import OUTCOMES
 from cf_avoid_rl.tasks.path_check import check_scenario, make_grid
 from cf_avoid_rl.tasks.scenarios import (
     DIFFICULTY_MEASURES,
@@ -24,6 +31,12 @@ from cf_avoid_rl.tasks.scenarios import (
 )
 
 Mesh = tuple[np.ndarray, np.ndarray]  # vertices (V, 3) and triangles (T, 3)
+OUTCOME_COLORS = {
+    "reached_goal": "green",
+    "collided": "red",
+    "left_arena": "orange",
+    "timed_out": "purple",
+}
 
 
 def ellipsoid_mesh(center, semi_axes, rotation, rows: int = 14, columns: int = 24) -> Mesh:
@@ -177,6 +190,19 @@ def scenario_traces(scenario, path, drone_radius, success_radius, box_min, box_m
     return traces
 
 
+def flown_trace(start, positions, outcome: str) -> go.Scatter3d:
+    """The trajectory the drone flew, colored by how the episode ended."""
+    points = np.vstack([start, positions])
+    return go.Scatter3d(
+        x=points[:, 0],
+        y=points[:, 1],
+        z=points[:, 2],
+        mode="lines",
+        line={"color": OUTCOME_COLORS[outcome], "width": 6},
+        name=f"flown ({outcome.replace('_', ' ')})",
+    )
+
+
 def describe(scenario, count: int) -> str:
     return (
         f"{count} obstacles · tortuosity {scenario.tortuosity:.3f} · "
@@ -195,21 +221,35 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=6)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output", type=Path, default=Path("results/plots/rooms.html"))
+    parser.add_argument("--results", type=Path, help="folder written by scripts/evaluate.py")
+    parser.add_argument("--outcome", choices=OUTCOMES, help="needs --results")
     arguments = parser.parse_args()
+    if arguments.outcome and not arguments.results:
+        parser.error("--outcome needs --results")
 
     bank, metadata = load_bank(arguments.bank)
     config = OmegaConf.create(metadata["config"])
     box_min, box_max = np.array(config.arena.box_min), np.array(config.arena.box_max)
     grid = make_grid(box_min, box_max, config.grid_resolution)
     level = list(config.task.scenarios.obstacle_counts).index(arguments.obstacles)
-    chosen = select_by_difficulty(
-        bank,
-        level,
-        arguments.measure,
-        arguments.decile,
-        arguments.count,
-        np.random.default_rng(arguments.seed),
-    )
+    rng = np.random.default_rng(arguments.seed)
+
+    flights = None
+    if arguments.results:
+        flights = np.load(arguments.results / "trajectories.npz")
+        if str(flights["bank"]) != str(arguments.bank.resolve()):
+            parser.error(f"{arguments.results} was evaluated on {flights['bank']}")
+    if arguments.outcome:
+        wanted = OUTCOMES.index(arguments.outcome)
+        candidates = np.flatnonzero((bank.level == level) & (flights["outcome"] == wanted))
+        count = min(arguments.count, len(candidates))
+        chosen = np.sort(rng.choice(candidates, size=count, replace=False))
+    else:
+        chosen = select_by_difficulty(
+            bank, level, arguments.measure, arguments.decile, arguments.count, rng
+        )
+    if len(chosen) == 0:
+        parser.error("no scenario matches")
 
     figure = go.Figure([arena_trace(box_min, box_max)])
     traces_per_scenario, titles = [], []
@@ -230,9 +270,15 @@ def main() -> None:
             box_min,
             box_max,
         )
+        title = f"Scenario {index}: {describe(scenario, arguments.obstacles)}"
+        if flights is not None:
+            outcome = OUTCOMES[int(flights["outcome"][index])]
+            flown = flights["trajectory"][: flights["episode_steps"][index], index]
+            traces.append(flown_trace(scenario.start_position, flown, outcome))
+            title += f" · {outcome.replace('_', ' ')}"
         figure.add_traces(traces)
         traces_per_scenario.append(len(traces))
-        titles.append(f"Scenario {index}: {describe(scenario, arguments.obstacles)}")
+        titles.append(title)
 
     # One menu entry per scenario: it shows the arena plus that scenario's traces.
     buttons = []
@@ -265,10 +311,7 @@ def main() -> None:
 
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
     figure.write_html(arguments.output, include_plotlyjs=True)
-    print(
-        f"{len(chosen)} scenarios with {arguments.obstacles} obstacles, decile {arguments.decile} "
-        f"of {arguments.measure}: {arguments.output}"
-    )
+    print(f"{len(chosen)} scenarios with {arguments.obstacles} obstacles: {arguments.output}")
 
 
 if __name__ == "__main__":

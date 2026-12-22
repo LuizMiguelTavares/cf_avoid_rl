@@ -64,6 +64,15 @@ def test_scale_action(env):
     np.testing.assert_allclose(env.scale_action(jnp.full(4, 7.0)), env.scale_action(jnp.ones(4)))
 
 
+def test_action_from_commands_inverts_scale_action(env):
+    actions = jax.random.uniform(jax.random.key(0), (50, 4), minval=-1.0, maxval=1.0)
+    commands = env.scale_action(actions)
+    acceleration = commands[:, 3] / env.mass
+    np.testing.assert_allclose(
+        env.action_from_commands(commands[:, :3], acceleration), actions, atol=1e-5
+    )
+
+
 def test_reset_sets_the_masked_environments(env):
     rotation = jnp.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])  # 90° yaw
     data = env.reset(

@@ -95,12 +95,40 @@ class ObstacleAvoidanceEnv:
         )
         self.max_range = sensor.max_range
         self.observation_parts = [OBSERVATION_PARTS[name] for name in task.observation]
+        self.observation_layout = self.measure_observation_layout(task.observation, sensor)
+        self.observation_size = max(part.stop for part in self.observation_layout.values())
         self.reward_weights = dict(reward.weights)
 
+    @staticmethod
+    def measure_observation_layout(names: list[str], sensor: SensorConfig) -> dict[str, slice]:
+        """Where each part sits in the observation, e.g. {"goal_vector": slice(0, 3), ...}."""
+        sectors = sensor.num_azimuth_sectors * sensor.num_elevation_sectors
+        view = DroneView(
+            position=jnp.zeros(3),
+            rotation=jnp.eye(3),
+            velocity=jnp.zeros(3),
+            angular_velocity=jnp.zeros(3),
+            goal=jnp.zeros(3),
+            rays=jnp.zeros(sectors),
+            previous_action=jnp.zeros(4),
+        )
+        layout, start = {}, 0
+        for name in names:
+            size = OBSERVATION_PARTS[name](view).shape[0]
+            layout[name] = slice(start, start + size)
+            start += size
+        return layout
+
     def reset(self, key: Array, level: int = 0) -> tuple[EnvState, Array]:
-        """Start every environment in a scenario of the given curriculum level."""
+        """Start every environment in a random scenario of the given curriculum level."""
         key, draw_key = jax.random.split(key)
-        scenario = self.draw_scenarios(draw_key, jnp.asarray(level))
+        return self.reset_to(self.draw_scenarios(draw_key, jnp.asarray(level)), key, level)
+
+    def reset_to(self, scenario: Scenario, key: Array, level: int = 0) -> tuple[EnvState, Array]:
+        """Start the environments in the given scenarios, one per environment.
+
+        Later episodes draw random scenarios of `level` from the bank.
+        """
         zeros = jnp.zeros(self.num_envs)
         state = EnvState(
             drone=self.drone_env.initial_data(),
@@ -114,7 +142,7 @@ class ObstacleAvoidanceEnv:
             level=jnp.asarray(level),
             key=key,
         )
-        state = self.start_episodes(state, jnp.ones(self.num_envs, dtype=bool))
+        state = self.start_episodes(state, jnp.ones(self.num_envs, dtype=bool), scenario)
         return state, self.observe(state)
 
     def step(
@@ -173,13 +201,20 @@ class ObstacleAvoidanceEnv:
             "collided": hit,
             "left_arena": left,
             "episode_time": steps * self.dt,
+            # Shortest path to the success sphere (it ends the episode) over the flown distance.
             "path_efficiency": jnp.where(
-                reached, state.scenario.shortest_path_length / state.flown_distance, jnp.nan
+                reached,
+                (state.scenario.shortest_path_length - self.success_radius) / state.flown_distance,
+                jnp.nan,
             ),
             "min_clearance": state.min_clearance,
+            "flown_distance": state.flown_distance,
+            "position": position,
         }
 
-        state = self.start_episodes(state, terminated | truncated)
+        key, draw_key = jax.random.split(state.key)
+        new_scenario = self.draw_scenarios(draw_key, state.level)
+        state = self.start_episodes(state.replace(key=key), terminated | truncated, new_scenario)
         return state, self.observe(state), reward, terminated, truncated, info
 
     def observe(self, state: EnvState) -> Array:
@@ -219,12 +254,9 @@ class ObstacleAvoidanceEnv:
         indices = level * self.scenarios_per_level + offsets
         return jax.tree.map(lambda values: values[indices], self.bank)
 
-    def start_episodes(self, state: EnvState, started: Array) -> EnvState:
-        """Restart the environments selected by `started` in new scenarios from the bank."""
-        key, draw_key = jax.random.split(state.key)
-        scenario = where_started(
-            started, self.draw_scenarios(draw_key, state.level), state.scenario
-        )
+    def start_episodes(self, state: EnvState, started: Array, new_scenario: Scenario) -> EnvState:
+        """Restart the environments selected by `started` in their row of `new_scenario`."""
+        scenario = where_started(started, new_scenario, state.scenario)
         drone = self.drone_env.reset(
             state.drone,
             started,
@@ -245,5 +277,4 @@ class ObstacleAvoidanceEnv:
             distance_to_goal=jnp.where(started, start_distance, state.distance_to_goal),
             flown_distance=jnp.where(started, 0.0, state.flown_distance),
             min_clearance=jnp.where(started, jnp.inf, state.min_clearance),
-            key=key,
         )

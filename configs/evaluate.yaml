@@ -1,0 +1,19 @@
+# Evaluate a policy on the fixed evaluation scenarios: python scripts/evaluate.py policy=straight_line
+defaults:
+  - evaluate_schema
+  - drone: cf21B_500
+  - arena: lab
+  - sensor: omni
+  - task: obstacle_avoidance
+  - reward: first_training
+  - _self_
+
+policy: straight_line  # straight_line for now; trained policies come with step 9
+bank: scenarios/evaluation.npz
+output_dir: results/evaluation/${policy}
+seed: 0
+device: gpu
+
+hydra:
+  run:
+    dir: results/hydra/${now:%Y-%m-%d_%H-%M-%S}

@@ -38,11 +38,15 @@ cf_avoid_rl/
 ├── .github/workflows/ci.yaml   # lint and tests on every push (section 13)
 ├── configs/                    # Hydra
 │   ├── generate_scenarios.yaml # scenario banks (section 8)
+│   ├── evaluate.yaml           # evaluation of a policy (section 11)
 │   ├── train.yaml              # picks one option from each group
 │   └── task/  drone/  arena/  sensor/  reward/  ppo/  experiment/
 ├── cf_avoid_rl/
 │   ├── config.py               # dataclass schemas of the YAML files
 │   ├── geometry.py             # element-wise vector math shared by the sensors and the task
+│   ├── evaluation.py           # every evaluation scenario once, behavioural metrics (section 11)
+│   ├── baselines/
+│   │   └── straight_line.py    # fly straight to the goal, ignoring obstacles
 │   ├── tasks/                  # THE TASK, simulator-agnostic
 │   │   ├── obstacles.py        # ellipsoids: motion, collision, distance
 │   │   ├── scenarios.py        # start, goal, initial state and obstacles; scenario banks
@@ -349,13 +353,21 @@ are generated **once**, with everything precomputed, and saved in banks.
 - **Fixed evaluation set:** 600 scenarios, 100 per curriculum level, from a separate bank
   (section 8), shared by every method and run (paired comparisons). Results can be split by number
   of obstacles and by the difficulty measures.
+- **How (`cf_avoid_rl/evaluation.py`, `scripts/evaluate.py`):** all 600 scenarios fly at once, one
+  per environment, from their stored initial state; only the first episode of each counts. A policy
+  is any function from observations to actions, so baselines and learned policies are evaluated the
+  same way. Outputs: `episodes.csv` (one row per scenario, with its difficulty), `summary.csv` (per
+  number of obstacles) and the flown trajectories, which `view_scenarios.py --results` draws.
 - **Metrics fixed upfront:** success rate, collision rate, minimum clearance to obstacles, time to
-  goal, **path efficiency** (shortest feasible path length / flown path length, also logged during
-  training for successful episodes), and each reward term. Return is not comparable across reward
-  versions; the metrics are.
+  goal, **path efficiency** (shortest path to the goal sphere, i.e. shortest path length minus the
+  success radius, over the flown distance; also logged during training for successful episodes),
+  and each reward term. Return is not comparable across reward versions; the metrics are.
 - Bootstrap confidence intervals and tolerance intervals; no standard error.
-- **Baselines:** the tuned MPPI from crazyflow_experiments and a trivial straight-line flight to the
-  goal.
+- **Baselines:** the tuned MPPI from crazyflow_experiments and a straight-line flight to the goal
+  that ignores the obstacles (`baselines/straight_line.py`). The straight line also checks the
+  environment: without obstacles it reaches every goal (path efficiency 0.98), and with obstacles
+  its success rate matches the share of scenarios with a free straight line within 2 points
+  (13% vs 12% with 10 obstacles).
 - On the real drone, report **all** flights, failures included.
 
 ## 12. Sim to real
@@ -413,7 +425,7 @@ be trained inside a `lax.scan` and does not follow these decisions.
 - Difficulty level from 1 to 10, from the stored measures (after the first results).
 - Curriculum averaging window.
 - MPPI tuning.
-- Where the statistical analysis scripts live.
+- Statistics for the paper across seeds (bootstrap, tolerance intervals): step 15.
 
 ## 17. References
 

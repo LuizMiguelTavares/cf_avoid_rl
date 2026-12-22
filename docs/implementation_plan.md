@@ -102,10 +102,15 @@ steps are kept short on purpose and get refined when we reach them.
 ### Step 7. Straight-line baseline and evaluation
 
 - `cf_avoid_rl/baselines/straight_line.py`: a simple controller that flies straight to the goal with
-  the same action interface (body rates and thrust).
-- `scripts/evaluate.py`: runs any policy on the evaluation set, writes the metrics (success,
-  collision, minimum clearance, time to goal, path efficiency) to CSV and plots trajectories.
-- **Decides:** where the analysis code lives.
+  the same action interface (body rates and thrust), computed from the observation alone.
+- `cf_avoid_rl/evaluation.py` and `scripts/evaluate.py`: run any policy on the evaluation set, write
+  the metrics (success, collision, minimum clearance, time to goal, path efficiency) to CSV and
+  save the flown trajectories; `view_scenarios.py --results` draws them in 3D.
+- **Decided:** the evaluation runner lives in the package (training will reuse it); the statistics
+  across seeds come in step 15. The environment gained `reset_to` (given scenarios) and the
+  observation layout (where each part sits).
+- **Result:** 100% success without obstacles; with obstacles, success matches the share of free
+  straight lines within 2 points. The whole evaluation takes 8 s.
 - **Done when:** with 0 obstacles the straight-line controller reaches the goal in about 100% of the
   scenarios. This validates dynamics, action scaling, success and terminations before any RL. With
   obstacles, its numbers are the first baseline.

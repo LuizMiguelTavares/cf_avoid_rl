@@ -80,3 +80,17 @@ class GenerateScenariosConfig:
     train_seed: int
     evaluation_seed: int
     num_workers: int
+
+
+@dataclass
+class EvaluateConfig:
+    drone: DroneConfig
+    arena: ArenaConfig
+    sensor: SensorConfig
+    task: TaskConfig
+    reward: RewardConfig
+    policy: str
+    bank: str
+    output_dir: str
+    seed: int
+    device: str
