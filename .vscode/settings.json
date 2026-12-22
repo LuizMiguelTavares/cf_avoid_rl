@@ -1,0 +1,22 @@
+{
+  // Large or generated folders: the editor neither watches nor searches them.
+  "files.watcherExclude": {
+    "**/.venv/**": true,
+    "**/results/**": true,
+    "**/scenarios/**": true,
+    "**/papers/**": true,
+    "**/wandb/**": true,
+    "**/__pycache__/**": true
+  },
+  "search.exclude": {
+    "**/.venv": true,
+    "**/results": true,
+    "**/scenarios": true,
+    "**/papers": true,
+    "**/wandb": true
+  },
+  "python.analysis.exclude": ["**/.venv", "results", "scenarios", "papers"],
+  // Same line length as ruff (pyproject.toml).
+  "flake8.args": ["--max-line-length=100"],
+  "black-formatter.args": ["--line-length=100"]
+}

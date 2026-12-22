@@ -137,6 +137,12 @@ steps are kept short on purpose and get refined when we reach them.
 - **New dependency:** wandb.
 - **Done when:** 3 seeds in parallel show up live in wandb, the CSV is written, and a training run
   resumes from a checkpoint.
+- **Decided:** deterministic GPU kernels on by default; one wandb run per seed, grouped by
+  experiment; separate agent and environment seeds; periodic evaluation on the fixed set.
+- **Result:** 3 seeds without obstacles, 180 million steps each in 18 minutes, then resumed from the
+  checkpoint to 200 million (live in wandb; metrics continue without gaps). Final success on the
+  level-0 evaluation scenarios: 88%, 94% and 99%; the seeds differ a lot in time to goal (1.7 to
+  4.4 s) and path efficiency (0.42 to 0.90), which is why the paper needs several seeds.
 
 ### Step 10. Curriculum and first real result
 

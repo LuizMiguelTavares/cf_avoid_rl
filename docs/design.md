@@ -326,9 +326,18 @@ are generated **once**, with everything precomputed, and saved in banks.
 
 - PPO copied and adapted from crazyflow_experiments: the **whole training compiled** in one
   `lax.scan`.
-- The `scan` runs **in chunks** (e.g. 50 iterations) with logging between chunks, to follow training
-  live.
-- **Several seeds in parallel** with `jax.vmap` over the training function.
+- The `scan` runs **in chunks** (10 iterations, about 1.3 million steps per seed) with logging
+  between chunks, to follow training live (`cf_avoid_rl/training/experiment.py`,
+  `scripts/train.py`).
+- **Several seeds in parallel** with `jax.vmap` over the training function. One seed of 4096
+  environments already fills the laptop GPU, so three seeds take about three times as long; vmap
+  keeps the seeds in exactly the same conditions.
+- **Every run** gets a folder `results/runs/<name>_<date>/` with its `config.yaml`, `metrics.csv`
+  (every iteration of every seed), `evaluations.csv`, the per-scenario results and flown
+  trajectories of the last and final evaluations, and a checkpoint (networks, normalization,
+  optimizer, iteration; the environments restart fresh). `experiment.resume=<folder>` continues it.
+- **Deterministic GPU kernels by default** (`experiment.deterministic`), for identical results in
+  every process.
 - **Networks:** separate actor and critic MLPs, [256, 256], tanh activation, observation
   normalization by running mean and standard deviation (exported with the weights), last actor layer
   initialized with small weights (Andrychowicz et al., 2021). The actor's mean goes through a tanh;
@@ -354,8 +363,12 @@ are generated **once**, with everything precomputed, and saved in banks.
 
 ## 11. Logging and evaluation
 
-- **wandb** to follow training; **CSV in `results/`** always, as the permanent record and the source
+- **wandb** to follow training live (one wandb run per seed, grouped by experiment name, on the
+  CoreWeave Forge wandb server); **CSV in `results/`** always, as the permanent record and the source
   of the paper's figures.
+- **Periodic evaluation** on the fixed evaluation set with each seed's deterministic policy (every
+  25 million steps by default): the learning curves of the paper, kept apart from the training
+  performance.
 - X axis = environment steps.
 - **Separate seeds** for the agent (network, action sampling) and the environment.
 - **Number of seeds:** 3 to 5 during development (not enough for conclusions); **10** for the

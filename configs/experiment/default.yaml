@@ -1,0 +1,15 @@
+# One training experiment: python scripts/train.py experiment.name=... experiment.level=0
+name: default
+agent_seeds: [0, 1, 2]
+environment_seeds: [0, 1, 2]
+total_steps: 200_000_000  # per seed
+iterations_per_chunk: 10  # about 1.3 million steps between two log points
+evaluation_every_steps: 25_000_000
+level: 0
+deterministic: true
+device: gpu
+train_bank: scenarios/train.npz
+evaluation_bank: scenarios/evaluation.npz
+wandb_project: cf_avoid_rl
+wandb_mode: online  # offline (upload later with `uv run wandb sync`) or disabled
+resume: null

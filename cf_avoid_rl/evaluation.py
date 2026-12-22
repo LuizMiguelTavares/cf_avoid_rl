@@ -33,43 +33,46 @@ class EpisodeResults:
     trajectory: Array  # (steps, scenarios, 3) position after every step, valid until episode_time
 
 
+def run_evaluation(
+    env: ObstacleAvoidanceEnv, policy: Callable[[Array], Array], key: Array
+) -> EpisodeResults:
+    """Fly every scenario of the environment's bank once; the bank holds one per environment.
+
+    Traceable: compile it inside a bigger function, e.g. with the policy parameters as inputs.
+    """
+    if env.num_envs != len(env.bank.level):
+        raise ValueError("Evaluation needs one environment per scenario of the bank")
+    state, observation = env.reset_to(env.bank, key)
+    nothing = jnp.zeros(env.num_envs)
+    results = (jnp.full(env.num_envs, -1), nothing, nothing, nothing, nothing)
+
+    def step(carry, _):
+        state, observation, finished, results = carry
+        state, observation, _, terminated, truncated, info = env.step(state, policy(observation))
+        ending = (terminated | truncated) & ~finished
+        outcome = jnp.select(
+            [info["reached_goal"], info["collided"], info["left_arena"]], [0, 1, 2], default=3
+        )
+        new = (
+            outcome,
+            info["episode_time"],
+            info["path_efficiency"],
+            info["min_clearance"],
+            info["flown_distance"],
+        )
+        results = jax.tree.map(lambda now, before: jnp.where(ending, now, before), new, results)
+        return (state, observation, finished | ending, results), info["position"]
+
+    carry = (state, observation, jnp.zeros(env.num_envs, dtype=bool), results)
+    (_, _, _, results), trajectory = jax.lax.scan(step, carry, None, length=env.max_steps)
+    return EpisodeResults(*results, trajectory=trajectory)
+
+
 def evaluate(
     env: ObstacleAvoidanceEnv, policy: Callable[[Array], Array], key: Array
 ) -> EpisodeResults:
-    """Fly every scenario of the environment's bank once; the bank holds one per environment."""
-    if env.num_envs != len(env.bank.level):
-        raise ValueError("Evaluation needs one environment per scenario of the bank")
-
-    @jax.jit
-    def run(key: Array) -> EpisodeResults:
-        state, observation = env.reset_to(env.bank, key)
-        nothing = jnp.zeros(env.num_envs)
-        results = (jnp.full(env.num_envs, -1), nothing, nothing, nothing, nothing)
-
-        def step(carry, _):
-            state, observation, finished, results = carry
-            state, observation, _, terminated, truncated, info = env.step(
-                state, policy(observation)
-            )
-            ending = (terminated | truncated) & ~finished
-            outcome = jnp.select(
-                [info["reached_goal"], info["collided"], info["left_arena"]], [0, 1, 2], default=3
-            )
-            new = (
-                outcome,
-                info["episode_time"],
-                info["path_efficiency"],
-                info["min_clearance"],
-                info["flown_distance"],
-            )
-            results = jax.tree.map(lambda now, before: jnp.where(ending, now, before), new, results)
-            return (state, observation, finished | ending, results), info["position"]
-
-        carry = (state, observation, jnp.zeros(env.num_envs, dtype=bool), results)
-        (_, _, _, results), trajectory = jax.lax.scan(step, carry, None, length=env.max_steps)
-        return EpisodeResults(*results, trajectory=trajectory)
-
-    return jax.device_get(run(key))
+    """`run_evaluation`, compiled, with the results copied to the host."""
+    return jax.device_get(jax.jit(lambda key: run_evaluation(env, policy, key))(key))
 
 
 def scenario_table(results: EpisodeResults, bank: Scenario) -> list[dict]:
@@ -131,3 +134,24 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def save_evaluation(
+    output_dir: Path, results: EpisodeResults, bank: Scenario, bank_path: Path, dt: float
+) -> list[dict]:
+    """Write episodes.csv, summary.csv and trajectories.npz; returns the summary rows.
+
+    `scripts/view_scenarios.py --results output_dir` draws the flown trajectories.
+    """
+    rows = scenario_table(results, bank)
+    summary = summary_by_obstacles(rows)
+    write_csv(output_dir / "episodes.csv", rows)
+    write_csv(output_dir / "summary.csv", summary)
+    np.savez_compressed(
+        output_dir / "trajectories.npz",
+        trajectory=results.trajectory,
+        episode_steps=np.round(results.episode_time / dt).astype(int),
+        outcome=results.outcome,
+        bank=str(bank_path.resolve()),
+    )
+    return summary

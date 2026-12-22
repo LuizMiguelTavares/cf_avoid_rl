@@ -1,0 +1,15 @@
+# Train PPO: python scripts/train.py experiment.name=level0 experiment.level=0
+defaults:
+  - train_schema
+  - drone: cf21B_500
+  - arena: lab
+  - sensor: omni
+  - task: obstacle_avoidance
+  - reward: first_training
+  - ppo: default
+  - experiment: default
+  - _self_
+
+hydra:
+  run:
+    dir: results/hydra/${now:%Y-%m-%d_%H-%M-%S}

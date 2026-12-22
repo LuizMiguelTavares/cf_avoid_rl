@@ -80,19 +80,21 @@ def trainer() -> PPOTrainer:
 
 
 def test_the_untrained_policy_stays_close_to_hover(trainer):
-    state = trainer.init(jax.random.key(0))
+    state = trainer.init(jax.random.key(0), jax.random.key(1))
     policy = trainer.agent.deterministic_policy(state.params, state.normalizer)
     assert np.all(np.abs(policy(state.observation)) < 0.05)
 
 
 def test_training_iterations_run_and_repeat(trainer):
-    first, metrics = trainer.train(trainer.init(jax.random.key(0)), num_iterations=3)
-    second, _ = trainer.train(trainer.init(jax.random.key(0)), num_iterations=3)
+    first, metrics = trainer.train(
+        trainer.init(jax.random.key(0), jax.random.key(1)), num_iterations=3
+    )
+    second, _ = trainer.train(trainer.init(jax.random.key(0), jax.random.key(1)), num_iterations=3)
 
     assert int(first.iteration) == 3
     for name in ("policy_loss", "value_loss", "approximate_kl", "reward"):
         assert np.all(np.isfinite(metrics[name])), name
-    start = trainer.init(jax.random.key(0)).params
+    start = trainer.init(jax.random.key(0), jax.random.key(1)).params
     changed = jax.tree.map(lambda a, b: not np.allclose(a, b), start, first.params)
     assert any(jax.tree.leaves(changed))
     jax.tree.map(np.testing.assert_array_equal, first.params, second.params)

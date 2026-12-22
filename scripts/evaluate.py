@@ -15,14 +15,13 @@ from pathlib import Path
 
 import hydra
 import jax
-import numpy as np
 from hydra.core.config_store import ConfigStore
 from omegaconf import OmegaConf
 
 from cf_avoid_rl.baselines.straight_line import straight_line_policy
 from cf_avoid_rl.config import EvaluateConfig
 from cf_avoid_rl.envs.obstacle_avoidance_env import ObstacleAvoidanceEnv
-from cf_avoid_rl.evaluation import evaluate, scenario_table, summary_by_obstacles, write_csv
+from cf_avoid_rl.evaluation import evaluate, save_evaluation
 from cf_avoid_rl.tasks.scenarios import load_bank
 
 ConfigStore.instance().store(name="evaluate_schema", node=EvaluateConfig)
@@ -47,20 +46,10 @@ def main(cfg) -> None:
     policy = POLICIES[config.policy](env)
     results = evaluate(env, policy, jax.random.key(config.seed))
 
+    summary = save_evaluation(Path(config.output_dir), results, bank, Path(config.bank), env.dt)
     output = Path(config.output_dir)
-    rows = scenario_table(results, bank)
-    summary = summary_by_obstacles(rows)
-    write_csv(output / "episodes.csv", rows)
-    write_csv(output / "summary.csv", summary)
-    np.savez_compressed(
-        output / "trajectories.npz",
-        trajectory=results.trajectory,
-        episode_steps=np.round(results.episode_time / env.dt).astype(int),
-        outcome=results.outcome,
-        bank=str(Path(config.bank).resolve()),
-    )
 
-    print(f"{config.policy} on {len(rows)} scenarios ({config.bank}):")
+    print(f"{config.policy} on {len(bank.level)} scenarios ({config.bank}):")
     print("obstacles | goal | collision | left arena | time out | free line | time | efficiency")
     for row in summary:
         print(

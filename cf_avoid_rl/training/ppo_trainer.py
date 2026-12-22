@@ -120,13 +120,18 @@ class PPOTrainer:
         self.config = config
         self.agent = PPO(env.observation_size, ACTION_SIZE, config)
         self.train = jax.jit(self.run_iterations, static_argnames="num_iterations")
+        self.train_seeds = jax.jit(self.run_iterations_for_seeds, static_argnames="num_iterations")
         self.reset_environments = jax.jit(env.reset)
 
-    def init(self, key: Array, level: int = 0) -> TrainingState:
-        """New networks and fresh environments at the given curriculum level."""
-        params_key, env_key, key = jax.random.split(key, 3)
+    def init(self, agent_key: Array, environment_key: Array, level: int = 0) -> TrainingState:
+        """New networks and fresh environments at the given curriculum level.
+
+        The agent key draws the networks, the actions and the minibatches; the environment key
+        draws the scenarios. Keeping them apart lets one vary without the other.
+        """
+        params_key, key = jax.random.split(agent_key)
         params = self.agent.init(params_key)
-        env_state, observation = self.reset_environments(env_key, level)
+        env_state, observation = self.reset_environments(environment_key, level)
         return TrainingState(
             params=params,
             optimizer_state=self.agent.optimizer.init(params),
@@ -137,9 +142,21 @@ class PPOTrainer:
             iteration=jnp.array(0),
         )
 
+    def init_seeds(
+        self, agent_keys: Array, environment_keys: Array, level: int = 0
+    ) -> TrainingState:
+        """One training state per pair of keys, stacked along a leading seed axis."""
+        return jax.jit(jax.vmap(lambda agent, environment: self.init(agent, environment, level)))(
+            agent_keys, environment_keys
+        )
+
     def run_iterations(self, state: TrainingState, num_iterations: int) -> tuple:
         """Several training iterations; returns the new state and the metrics of each."""
         return jax.lax.scan(lambda state, _: self.iteration(state), state, None, num_iterations)
+
+    def run_iterations_for_seeds(self, states: TrainingState, num_iterations: int) -> tuple:
+        """`run_iterations` for every seed at once (leading seed axis), in parallel on the device."""
+        return jax.vmap(lambda state: self.run_iterations(state, num_iterations))(states)
 
     def iteration(self, state: TrainingState) -> tuple[TrainingState, dict]:
         """Collect a rollout, compute the advantages and update the networks."""

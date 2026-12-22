@@ -111,3 +111,32 @@ class PPOConfig:
     entropy_coefficient: float
     initial_action_std: float
     hidden_sizes: list[int]
+
+
+@dataclass
+class ExperimentConfig:
+    name: str
+    agent_seeds: list[int]  # networks and action sampling, one training per entry
+    environment_seeds: list[int]  # scenario draws, paired with agent_seeds by position
+    total_steps: int  # environment steps per seed
+    iterations_per_chunk: int  # compiled together; metrics are logged between chunks
+    evaluation_every_steps: int
+    level: int  # curriculum level of the training scenarios (fixed until the curriculum, step 10)
+    deterministic: bool  # identical results in every process, about 30% slower on the GPU
+    device: str
+    train_bank: str
+    evaluation_bank: str
+    wandb_project: str
+    wandb_mode: str  # online, offline (sync later with `wandb sync`) or disabled
+    resume: str | None  # folder of a run to continue from its last checkpoint
+
+
+@dataclass
+class TrainConfig:
+    drone: DroneConfig
+    arena: ArenaConfig
+    sensor: SensorConfig
+    task: TaskConfig
+    reward: RewardConfig
+    ppo: PPOConfig
+    experiment: ExperimentConfig
