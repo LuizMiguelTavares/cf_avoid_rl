@@ -24,8 +24,7 @@ steps are kept short on purpose and get refined when we reach them.
   pose, the obstacles and the arena.
 - Takes plain arrays (centers, semi-axes, rotations, active mask), not task types, so deploy and
   other simulators can reuse it.
-- **Decides:** one ray per sector, or the minimum over several rays per sector (proposal: one ray to
-  start).
+- **Decided:** 4 × 4 rays per sector, each sector reporting the nearest hit.
 - **Tests:** hand-made cases (sphere straight ahead, wall at a known distance, nothing in range
   gives 1); comparison with MuJoCo's `mj_ray` on random ellipsoids.
 - **Done when:** tests pass, and the cost of 4096 drones × 256 rays × 10 obstacles is measured.
@@ -41,9 +40,10 @@ steps are kept short on purpose and get refined when we reach them.
 ### Step 3. Obstacles
 
 - `cf_avoid_rl/tasks/obstacles.py`: the `Obstacles` type (center, semi-axes, rotation, velocity,
-  active mask), `move_obstacles`, collision test with the drone radius, and an approximate clearance
+  active mask), `move_obstacles`, collision test with the drone radius, and the exact clearance
   (for the proximity reward and the minimum-clearance metric).
-- **Decides:** clearance approximation; Brushless collision radius (0.1 m proposed).
+- **Decided:** exact clearance by bisection; collision = clearance ≤ 0; Brushless collision radius
+  0.1 m; shared helpers in `cf_avoid_rl/geometry.py`.
 - **Tests:** collision inside, outside and at the edge; clearance against a brute-force reference;
   `move_obstacles` with zero velocity changes nothing.
 - **Done when:** tests pass.

@@ -97,7 +97,7 @@ drone.
 | Crazyflow model | `cf21B_500` |
 | Body-rate limits | ±3 rad/s roll and pitch, ±1.5 rad/s yaw (real yaw responds slower) |
 | Collective acceleration | 8 to 18 m/s² (range where the real thrust curve is valid) |
-| Collision radius | 0.1 m *(to confirm)* |
+| Collision radius | 0.1 m (motors 5 cm from the center, plus propeller and guard) |
 | Sim-to-real calibration | section 12 |
 
 - Actions in rad/s and m/s² do not depend on mass, so the network interface stays the same across
@@ -139,8 +139,9 @@ are used. Arena walls appear in the rays, not as separate distances.
 - **Floating:** spheres and deformed, rotated ellipsoids; the drone can pass over, under or around.
 - **At most 10 per episode.** JAX needs fixed shapes, so the arrays always hold 10 obstacles plus an
   `active` mask; the curriculum changes how many are active without recompiling.
-- **Collision:** the drone center is inside the ellipsoid inflated by the drone's collision radius
-  (radius added to each semi-axis, closed-form test in the ellipsoid's normalized space).
+- **Clearance:** exact distance from the drone center to the nearest active ellipsoid surface
+  (found by bisection), minus the drone's collision radius. **Collision** = clearance ≤ 0. The
+  same clearance drives the proximity reward and the minimum-clearance metric.
 
 ### 6.4 Preparing for moving obstacles
 
@@ -226,11 +227,12 @@ Active obstacles go 0 → 2 → 4 → 6 → 8 → 10; the level goes up when the
   vertical. The larger drone carries an Ouster of unconfirmed model, so the same observation can be
   built there later; an OS1 (±22.5°) or OS2 (±11.25°) is a change in the sensor YAML.
 - **Ray patterns** (Hydra group `sensor/`):
-  1. `omni`: 32 azimuths × 8 elevation rings evenly spaced in ±45° = 256 rays, 3 m range.
+  1. `omni`: 32 azimuth × 8 elevation sectors of 11.25° × 11.25° over 360° × ±45° = 256 readings,
+     3 m range.
   2. `depth_camera`: forward camera with configurable field of view and resolution, for later.
-- On the real drone, the point cloud is reduced to the same 32 × 8 grid by taking the minimum
-  distance in each sector. Whether the simulator should also cast several rays per sector and take
-  the minimum (matches the real pipeline and does not miss thin obstacles between rays) is open.
+- Each sector is sampled by **4 × 4 rays** and reports the nearest hit, so thin obstacles between
+  sector centers are not missed (a 20 cm pole is seen at 3 m). On the real drone the point cloud is
+  reduced the same way: the nearest point in each sector.
 - Distances are clipped to the range and normalized as distance / range, in [0, 1] (1 = nothing
   within range).
 - Real-sensor effects for later: noise and minimum range.
@@ -349,8 +351,6 @@ be trained inside a `lax.scan` and does not follow these decisions.
 
 ## 16. Open items
 
-- One ray per sector, or the minimum over several rays per sector.
-- Collision radius of the Brushless (0.1 m proposed).
 - Start and goal sampling ranges; ellipsoid size ranges.
 - Path-check grid resolution; bank size per level.
 - Curriculum averaging window.

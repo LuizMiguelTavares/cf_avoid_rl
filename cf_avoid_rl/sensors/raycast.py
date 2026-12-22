@@ -2,14 +2,16 @@
 
 Everything is computed for one drone; `jax.vmap` runs it for many drones in parallel.
 
-Vector math is written component by component (x, y, z) instead of with matrix products: on GPU,
-XLA then fuses the whole computation into one kernel (about 10 times faster), and it avoids the
-reduced precision that JAX uses by default for float32 matrix products on recent NVIDIA GPUs.
+Vector math keeps x, y, z as separate arrays (see `cf_avoid_rl.geometry`): on GPU, XLA then fuses
+the whole computation into one kernel, about 10 times faster than with matrix products or with sums
+over the x, y, z axis.
 """
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+
+from cf_avoid_rl.geometry import matrix_times_vector
 
 
 def omni_ray_directions(
@@ -43,16 +45,6 @@ def omni_ray_directions(
         axis=-1,
     )
     return directions.reshape(num_elevation_sectors, k, num_azimuth_sectors, k, 3)
-
-
-def matrix_times_vector(matrix: Array, vectors: Array) -> tuple[Array, Array, Array]:
-    """Return the x, y, z components of matrix @ v for every v in `vectors` (shape (..., 3))."""
-    x, y, z = vectors[..., 0], vectors[..., 1], vectors[..., 2]
-    return (
-        matrix[0, 0] * x + matrix[0, 1] * y + matrix[0, 2] * z,
-        matrix[1, 0] * x + matrix[1, 1] * y + matrix[1, 2] * z,
-        matrix[2, 0] * x + matrix[2, 1] * y + matrix[2, 2] * z,
-    )
 
 
 def ray_ellipsoid_distance(
