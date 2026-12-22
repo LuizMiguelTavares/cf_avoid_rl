@@ -62,14 +62,16 @@ uv run pytest -m "not slow"
 | `cf_avoid_rl/sensors/` | analytic ray casting (simulated lidar) |
 | `cf_avoid_rl/tasks/` | obstacles, scenarios, path check, observation parts, terminations, rewards |
 | `cf_avoid_rl/envs/` | the Crazyflie in Crazyflow and the obstacle avoidance environment |
+| `cf_avoid_rl/agents/` | PPO: networks, observation normalization, loss |
+| `cf_avoid_rl/training/` | PPO training loop, compiled whole |
 | `cf_avoid_rl/baselines/` | hand-written policies (straight line to the goal) |
 | `cf_avoid_rl/evaluation.py` | every evaluation scenario once, behavioural metrics |
 | `cf_avoid_rl/geometry.py` | element-wise vector math shared by the sensor and the task |
 | `cf_avoid_rl/config.py` | schemas of the configuration files |
-| `configs/` | Hydra configuration (drone, arena, sensor, task, reward, evaluation) |
+| `configs/` | Hydra configuration (drone, arena, sensor, task, reward, PPO, evaluation) |
 | `scripts/` | generate, plot and view scenarios; evaluate policies |
 | `tests/` | pytest suite |
 | `docs/` | design and implementation plan |
 
-The rest of the layout (PPO, training, evaluation) is described in the design and is added step
+The rest of the layout (training script, export) is described in the design and is added step
 by step.

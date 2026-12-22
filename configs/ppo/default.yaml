@@ -1,0 +1,14 @@
+# PPO hyperparameters: usual values for continuous control (Andrychowicz et al., 2021).
+num_envs: 4096
+rollout_steps: 32  # policy steps per environment and iteration (0.32 s of flight)
+update_epochs: 4
+num_minibatches: 8
+learning_rate: 3.0e-4
+max_gradient_norm: 0.5
+clip_ratio: 0.2
+gamma: 0.995  # at 100 Hz the agent looks about 2 s ahead
+gae_lambda: 0.95
+value_coefficient: 0.5
+entropy_coefficient: 0.0  # the learned standard deviation explores
+initial_action_std: 0.5
+hidden_sizes: [256, 256]

@@ -3,6 +3,9 @@
 One instance runs `num_envs` environments together. `reset` and `step` are pure functions of the
 state, so a whole rollout can be compiled into one `jax.lax.scan`. A finished episode restarts at
 once in a new scenario drawn from the bank (automatic reset).
+
+Always call them compiled (`jax.jit`): run operation by operation, the ray casting would build
+arrays of hundreds of megabytes that the compiled version never stores.
 """
 
 import jax

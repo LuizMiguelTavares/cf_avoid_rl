@@ -126,6 +126,9 @@ steps are kept short on purpose and get refined when we reach them.
   NaN; determinism.
 - **Done when:** with 0 obstacles the policy learns to reach the goal (success above 90% on the
   level-0 evaluation scenarios).
+- **Result:** 91% after 157 million steps (3.6 minutes); path efficiency only 0.62 so far (no
+  smoothness terms yet). Found: GPU runs are reproducible across processes only with
+  `--xla_gpu_deterministic_ops=true` (about 30% slower), to decide in step 9.
 
 ### Step 9. Training script and logging
 

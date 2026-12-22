@@ -94,3 +94,20 @@ class EvaluateConfig:
     output_dir: str
     seed: int
     device: str
+
+
+@dataclass
+class PPOConfig:
+    num_envs: int
+    rollout_steps: int
+    update_epochs: int
+    num_minibatches: int
+    learning_rate: float
+    max_gradient_norm: float
+    clip_ratio: float
+    gamma: float
+    gae_lambda: float
+    value_coefficient: float
+    entropy_coefficient: float
+    initial_action_std: float
+    hidden_sizes: list[int]

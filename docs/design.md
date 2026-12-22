@@ -331,7 +331,17 @@ are generated **once**, with everything precomputed, and saved in banks.
 - **Several seeds in parallel** with `jax.vmap` over the training function.
 - **Networks:** separate actor and critic MLPs, [256, 256], tanh activation, observation
   normalization by running mean and standard deviation (exported with the weights), last actor layer
-  initialized with small weights (Andrychowicz et al., 2021).
+  initialized with small weights (Andrychowicz et al., 2021). The actor's mean goes through a tanh;
+  its standard deviation is learned and does not depend on the observation.
+- **Hyperparameters** (`configs/ppo/default.yaml`): 4096 environments × 32 steps per iteration,
+  4 epochs × 8 minibatches, Adam 3·10⁻⁴ with gradients clipped at 0.5, clip 0.2, λ = 0.95 and
+  γ = 0.995 (about 2 s ahead at 100 Hz).
+- **First result:** without obstacles the policy reaches 91% of the level-0 evaluation goals after
+  157 million steps (3.6 minutes). It first spends about 120 million steps learning to stabilize
+  without leveling, then learns to fly to the goal within 30 million.
+- **Reproducibility:** on the GPU, two processes with the same seed train differently (XLA picks
+  kernels per process). `--xla_gpu_deterministic_ops=true` makes them identical, at about 30% of the
+  training speed.
 
 ## 10. Configuration (Hydra, restrained use)
 
