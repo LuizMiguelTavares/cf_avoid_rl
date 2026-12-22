@@ -10,7 +10,7 @@ from jax import Array
 
 from cf_avoid_rl.geometry import matrix_times_vector
 
-BISECTION_STEPS = 40
+BISECTION_STEPS = 24  # the bracket shrinks 16 million times: far below a millimeter
 
 
 @struct.dataclass

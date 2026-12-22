@@ -1,0 +1,19 @@
+# Scenario banks for training and evaluation: python scripts/generate_scenarios.py
+defaults:
+  - generate_scenarios_schema
+  - drone: cf21B_500
+  - arena: lab
+  - task: obstacle_avoidance
+  - _self_
+
+output_dir: scenarios
+grid_resolution: 0.1  # m, voxels of the path check
+train_per_level: 20000
+evaluation_per_level: 100
+train_seed: 0
+evaluation_seed: 1
+num_workers: 0  # 0 = all CPU cores
+
+hydra:
+  run:
+    dir: results/hydra/${now:%Y-%m-%d_%H-%M-%S}

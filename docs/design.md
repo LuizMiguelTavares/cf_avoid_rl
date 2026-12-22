@@ -37,12 +37,16 @@ cf_avoid_rl/
 ├── pyproject.toml, uv.lock
 ├── .github/workflows/ci.yaml   # lint and tests on every push (section 13)
 ├── configs/                    # Hydra
+│   ├── generate_scenarios.yaml # scenario banks (section 8)
 │   ├── train.yaml              # picks one option from each group
 │   └── task/  drone/  arena/  sensor/  reward/  ppo/  experiment/
 ├── cf_avoid_rl/
+│   ├── config.py               # dataclass schemas of the YAML files
+│   ├── geometry.py             # element-wise vector math shared by the sensors and the task
 │   ├── tasks/                  # THE TASK, simulator-agnostic
 │   │   ├── obstacles.py        # ellipsoids: motion, collision, distance
-│   │   ├── path_check.py       # is there a free path from start to goal? (section 8)
+│   │   ├── scenarios.py        # start, goal, initial state and obstacles; scenario banks
+│   │   ├── path_check.py       # free path, shortest path, difficulty measures (section 8)
 │   │   ├── observations.py     # observation parts (function registry)
 │   │   ├── rewards.py          # reward terms (function registry)
 │   │   └── terminations.py     # success, collision, out of arena
@@ -58,18 +62,21 @@ cf_avoid_rl/
 │       └── ppo_trainer.py      # rollout, GAE and training loop in JAX
 ├── scripts/                    # short entry points, the only code that uses Hydra
 │   ├── generate_scenarios.py   # scenario banks for training and evaluation (section 8)
+│   ├── plot_scenarios.py       # top and side views of scenarios, with their path
+│   ├── view_scenarios.py       # interactive 3D view in the browser (Plotly)
 │   ├── train.py
 │   ├── evaluate.py
 │   └── export_policy.py
 ├── tests/
 ├── docs/design.md
 ├── scenarios/                  # not in git: generated scenario banks, reproducible from a seed
-└── results/                    # not in git: checkpoints, CSVs, videos
+├── results/                    # not in git: checkpoints, CSVs, videos
+└── papers/                     # not in git: PDFs of the papers we cite
 ```
 
 Additions to the first approved layout: `sensors/` (the ray casting belongs neither to Crazyflow
 nor to the task and will be reused in deploy and in other simulators), the `drone/` config group,
-the path check with its scenario banks, and the CI workflow.
+the path check with its scenario banks, `config.py`, `geometry.py`, the CI workflow and `papers/`.
 
 **External code:** the functional environment, PPO and wrappers come from
 [crazyflow_experiments](https://github.com/learnsyslab/crazyflow_experiments) (MIT license,
@@ -137,6 +144,13 @@ are used. Arena walls appear in the rays, not as separate distances.
   for now).
 - **Poles:** vertical semi-axis much larger than the room height; only lateral avoidance.
 - **Floating:** spheres and deformed, rotated ellipsoids; the drone can pass over, under or around.
+- **Placement:** half poles, half floating. **Half of the obstacles lie near the straight line**
+  from start to goal: anywhere along it, spread evenly within 0.75 m of it (sideways for poles, in
+  any direction for floating ones). **The other half go anywhere in the arena**, so the whole room
+  is used and the lidar sees clutter away from the path too. Every obstacle surface keeps at least
+  0.5 m from the start and the goal. Poles: horizontal semi-axes 0.1 to 0.25 m, any yaw. Floating:
+  semi-axes 0.15 to 0.5 m, any rotation. With 10 obstacles, the straight line is blocked in ~87% of
+  the scenarios; more obstacles can be added if the rooms prove too easy.
 - **At most 10 per episode.** JAX needs fixed shapes, so the arrays always hold 10 obstacles plus an
   `active` mask; the curriculum changes how many are active without recompiling.
 - **Clearance:** exact distance from the drone center to the nearest active ellipsoid surface
@@ -162,15 +176,22 @@ Left for later:
   crossing the path).
 - One ray scan holds no velocity: stack the last 2 or 3 scans, or give obstacle velocities to the
   critic only.
-- The path check (section 8) must account for motion.
+- The path check (section 8) must account for motion; difficulty of moving-obstacle scenarios can
+  follow the survivability measures of Shi et al. (2024).
 - Hardware in the loop: the deploy repository reproduces the same virtual motion.
 
 ### 6.5 Arena, start and goal
 
 - Arena = the lab's virtual wall: x ∈ [−2.5, 2.5], y ∈ [−1.7, 1.7], z ∈ [0.5, 2.5] m. Its size is a
   Hydra group (`arena/lab.yaml`), so larger arenas can be tried.
-- Start near x = −2 and goal near x = +2 (a ~4 m crossing), with y and z sampled in a safe range
-  *(ranges to confirm)*.
+- **Start and goal near the walls:** each lies 0.3 to 0.8 m from one of the four side walls (never
+  closer than 0.3 m to any wall; the real drone is stopped at 0.2 m), at any height from 0.8 to
+  2.2 m. They sit on **different walls** and at least **2.5 m apart**, so the drone always crosses
+  the room: wall to opposite wall, or across a corner. About 58% of the crossings run mostly along
+  x; the mean crossing is 3.4 m.
+- **Initial drone state:** any yaw; roll and pitch up to ±0.1 rad; velocity up to ±0.3 m/s and
+  angular velocity up to ±0.5 rad/s per axis (the real drone is handed over almost hovering). It is
+  stored in the scenario, so every method starts each evaluation scenario from the same state.
 - **Success:** entering a sphere of radius **0.10 m** around the goal. On the real drone, the
   existing position controller then takes over and holds the goal.
 
@@ -246,23 +267,49 @@ Active obstacles go 0 → 2 → 4 → 6 → 8 → 10; the level goes up when the
 
 ## 8. Path check and scenario banks
 
-Every scenario used for training or evaluation must have a free path from start to goal.
+Every scenario used for training or evaluation must have a free path from start to goal. Scenarios
+are generated **once**, with everything precomputed, and saved in banks.
 
-- **Method:** voxel grid of the arena; a voxel is blocked if it lies inside an obstacle inflated by
-  the drone's collision radius (plus half a voxel, to stay conservative); a breadth-first search
-  from the start voxel must reach the goal voxel. Grid resolution *(to confirm, ~0.05 m)*.
-- Written in NumPy/SciPy and run **once, offline**, in `tasks/path_check.py`: plain and easy to
-  test.
-- **Scenario banks:** `scripts/generate_scenarios.py` samples layouts (obstacles, start, goal) for
-  each curriculum level, keeps only those with a path, and saves them in `scenarios/`, reproducible
-  from a seed. At reset the environment only draws an index into the bank.
+- **Voxel grid** of the arena, 0.1 m. A voxel is free when its center is farther from every
+  obstacle than the drone radius plus half the voxel diagonal (distances from `tasks/obstacles.py`,
+  the same as the collision). The drone then fits anywhere inside a free voxel and can move between
+  free neighbors (26 neighbors) without collision: a path found here is real. The price: passages
+  narrower than ~0.37 m count as closed.
+- **Path:** connectivity (SciPy `ndimage.label`), shortest voxel path (Dijkstra), then
+  line-of-sight shortening, which removes the grid zigzag. A straight jump crossing only free voxels
+  is surely free (fast test); otherwise the exact distances decide. When the straight line is free,
+  the path is the straight line.
+- **Stored with each scenario** (`tasks/path_check.py`):
+  - the shortest path length, for the path efficiency metric (section 11);
+  - difficulty measures beyond the number of obstacles:
+    - *tortuosity*: shortest path length / straight-line distance (Perille et al., 2020);
+    - *straight line blocked*: yes or no;
+    - *narrowest passage*: the largest drone clearance that some route keeps everywhere, i.e. the
+      tightest place the drone is forced through (close to the "characteristic dimension" of
+      Perille et al., 2020);
+    - *angle over length*: the sum of exp(turn / 30°) − 1 over the turns of the shortest path,
+      divided by its length (Yu et al., 2024).
+- **Difficulty level from 1 to 10 (later):** after the first results, find which measures predict
+  failures and split the scenarios into 10 equal groups, as BARN learned its difficulty from the
+  performance of real planners (Perille et al., 2020). Until then the level is the number of
+  obstacles.
+- **Banks:** `scripts/generate_scenarios.py` writes `scenarios/train.npz` (20 000 scenarios per
+  curriculum level, 120 000 in all) and `scenarios/evaluation.npz` (100 per level, 600 in all),
+  with the configuration and the git commit inside. Each scenario has its own seed (bank seed,
+  level, index), so growing a bank keeps the scenarios it had. The files stay out of git; the script
+  recreates them identically. The full generation takes about 20 minutes on the lab laptop (32 CPU
+  threads).
+- **Tuning the rooms:** generate small banks first (`train_per_level=500 output_dir=scenarios/small`,
+  under a minute), look at `plot_scenarios.py` and the per-level summary the script prints, adjust
+  the YAML, and generate the full banks only once the rooms look right.
 - **Why a bank instead of checking at reset:** inside the jitted `scan` under `vmap`, the reset
   branch is computed at every step for every environment (`cond` becomes `select`), so a grid search
   at reset would run at every step.
-- The search also gives the **shortest feasible path length** of each scenario, used by the path
-  efficiency metric (section 11).
-- The evaluation set is a separate bank with another seed (section 11).
-- Bank size per level *(to confirm, ~100k)*.
+- **Looking at the rooms:** `scripts/view_scenarios.py` writes an interactive 3D page (Plotly) with
+  the obstacles and the shortest path drawn as a tube as wide as the drone, so it shows how close
+  the drone must pass; `scripts/plot_scenarios.py` draws top and side views. Both pick scenarios by
+  number of obstacles, difficulty measure and decile (10 = the hardest 10% of that level), which
+  previews the planned difficulty levels.
 
 ## 9. Learning (PPO in JAX)
 
@@ -280,7 +327,8 @@ Every scenario used for training or evaluation must have a free path from start 
 - YAML groups: `task/`, `drone/`, `arena/`, `sensor/`, `reward/`, `ppo/`, `experiment/`.
 - Dataclasses as schema (*structured configs*): a wrong name or type is an error.
 - `version_base="1.3"`, **no `instantiate`/`_target_`**.
-- Hydra **only in `scripts/`**; the rest of the code receives plain frozen dataclasses.
+- Hydra **only in `scripts/`**; the rest of the code receives the plain dataclasses of
+  `cf_avoid_rl/config.py` and does not modify them (Hydra cannot compose frozen dataclasses).
 - wandb sweeps use `${args_no_hyphens}` in the command.
 
 ## 11. Logging and evaluation
@@ -291,11 +339,13 @@ Every scenario used for training or evaluation must have a free path from start 
 - **Separate seeds** for the agent (network, action sampling) and the environment.
 - **Number of seeds:** 3 to 5 during development (not enough for conclusions); **10** for the
   paper's comparisons; 30 when two methods are close.
-- **Fixed evaluation set:** 500 scenarios from a separate bank (section 8), shared by every method
-  and run (paired comparisons).
+- **Fixed evaluation set:** 600 scenarios, 100 per curriculum level, from a separate bank
+  (section 8), shared by every method and run (paired comparisons). Results can be split by number
+  of obstacles and by the difficulty measures.
 - **Metrics fixed upfront:** success rate, collision rate, minimum clearance to obstacles, time to
-  goal, **path efficiency** (shortest feasible path length / flown path length), and each reward
-  term. Return is not comparable across reward versions; the metrics are.
+  goal, **path efficiency** (shortest feasible path length / flown path length, also logged during
+  training for successful episodes), and each reward term. Return is not comparable across reward
+  versions; the metrics are.
 - Bootstrap confidence intervals and tolerance intervals; no standard error.
 - **Baselines:** the tuned MPPI from crazyflow_experiments and a trivial straight-line flight to the
   goal.
@@ -351,8 +401,7 @@ be trained inside a `lax.scan` and does not follow these decisions.
 
 ## 16. Open items
 
-- Start and goal sampling ranges; ellipsoid size ranges.
-- Path-check grid resolution; bank size per level.
+- Difficulty level from 1 to 10, from the stored measures (after the first results).
 - Curriculum averaging window.
 - MPPI tuning.
 - Where the statistical analysis scripts live.
@@ -360,6 +409,14 @@ be trained inside a `lax.scan` and does not follow these decisions.
 ## 17. References
 
 - Patterson, Neumann, White and White. *Empirical Design in Reinforcement Learning*. JMLR, 2024.
+- Perille, Truong, Xiao and Stone. *Benchmarking Metric Ground Navigation* (BARN). SSRR, 2020.
+  [arXiv:2008.13315](https://arxiv.org/abs/2008.13315)
+- Yu, Yu, Gao, Wu and Wang. *FlightBench: Benchmarking Learning-based Methods for Ego-vision-based
+  Quadrotors Navigation*. 2024. [arXiv:2406.05687](https://arxiv.org/abs/2406.05687)
+- Yu, de Croon and De Wagter. *AvoidBench: A High-Fidelity Vision-Based Obstacle Avoidance
+  Benchmarking Suite for Multi-Rotors*. 2023. [arXiv:2301.07430](https://arxiv.org/abs/2301.07430)
+- Shi, Chen, Serra Gómez, Wu and Alonso-Mora. *Evaluating Dynamic Environment Difficulty for
+  Obstacle Avoidance Benchmarking*. 2024. [arXiv:2404.14848](https://arxiv.org/abs/2404.14848)
 - Song, Shi, Penicka and Scaramuzza. *Learning Perception-Aware Agile Flight in Cluttered
   Environments*. ICRA, 2023. [arXiv:2210.01841](https://arxiv.org/abs/2210.01841)
 - Kaufmann, Bauersfeld and Scaramuzza. *A Benchmark Comparison of Learned Control Policies for

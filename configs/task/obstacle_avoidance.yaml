@@ -1,0 +1,26 @@
+# Fly from a start to a goal through ellipsoid obstacles.
+success_radius: 0.1  # m
+episode_duration: 10.0  # s
+max_obstacles: 10
+
+scenarios:
+  # Start and goal
+  wall_margin: 0.3  # m, start and goal keep this distance from every wall (real drone: 0.2)
+  edge_band: 0.5  # m, start and goal lie within this band of a side wall, past the margin
+  min_start_goal_distance: 2.5  # m, in a straight line
+
+  # Initial drone state
+  max_initial_tilt: 0.1  # rad, roll and pitch; yaw takes any value
+  max_initial_velocity: 0.3  # m/s, per axis
+  max_initial_angular_velocity: 0.5  # rad/s, per axis
+
+  # Obstacles
+  obstacle_counts: [0, 2, 4, 6, 8, 10]  # one curriculum level per count
+  pole_fraction: 0.5
+  pole_radius_range: [0.1, 0.25]  # m, horizontal semi-axes
+  pole_half_height: 10.0  # m, much taller than the room
+  floating_semi_axis_range: [0.15, 0.5]  # m
+  near_path_fraction: 0.5  # the others go anywhere in the arena
+  placement_along_path: [0.0, 1.0]  # fraction of the way from start to goal
+  max_offset_from_path: 0.75  # m
+  min_distance_to_start_and_goal: 0.5  # m, from the obstacle surface

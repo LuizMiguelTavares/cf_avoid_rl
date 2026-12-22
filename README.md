@@ -21,6 +21,19 @@ uv sync               # CPU only
 uv sync --extra gpu   # JAX with CUDA 12, for training
 ```
 
+## Scenarios
+
+Training and evaluation rooms are generated once and saved in `scenarios/` (not in git; the script
+recreates them identically). Every room has a certified free path for the drone and difficulty
+measures.
+
+```bash
+uv run python scripts/generate_scenarios.py                       # full banks, ~20 min
+uv run python scripts/generate_scenarios.py train_per_level=500 output_dir=scenarios/small
+uv run python scripts/view_scenarios.py scenarios/small/train.npz \
+    --obstacles 10 --measure narrowest_passage --decile 10        # 3D page in results/plots/
+```
+
 ## Checks
 
 The same checks run in CI on every push.
@@ -36,8 +49,13 @@ uv run pytest -m "not slow"
 | Path | Content |
 |---|---|
 | `cf_avoid_rl/sensors/` | analytic ray casting (simulated lidar) |
+| `cf_avoid_rl/tasks/` | obstacles, scenario sampling and banks, path check |
+| `cf_avoid_rl/geometry.py` | element-wise vector math shared by the sensor and the task |
+| `cf_avoid_rl/config.py` | schemas of the configuration files |
+| `configs/` | Hydra configuration (drone, arena, sensor, task) |
+| `scripts/` | generate, plot and view scenarios |
 | `tests/` | pytest suite |
 | `docs/` | design and implementation plan |
 
-The rest of the layout (task, environment, PPO, scripts, configs) is described in the design and is
-added step by step.
+The rest of the layout (environment, PPO, training) is described in the design and is added step
+by step.

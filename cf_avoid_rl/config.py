@@ -1,0 +1,73 @@
+"""Configuration schemas: the YAML files in configs/ must match these dataclasses.
+
+Hydra validates names and types against them; the library receives the filled dataclasses and does
+not modify them (Hydra cannot compose frozen dataclasses).
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass
+class DroneConfig:
+    crazyflow_model: str
+    collision_radius: float
+    max_roll_pitch_rate: float
+    max_yaw_rate: float
+    min_collective_acceleration: float
+    max_collective_acceleration: float
+
+
+@dataclass
+class ArenaConfig:
+    box_min: list[float]
+    box_max: list[float]
+
+
+@dataclass
+class SensorConfig:
+    num_azimuth_sectors: int
+    num_elevation_sectors: int
+    max_elevation_deg: float
+    rays_per_sector_side: int
+    max_range: float
+
+
+@dataclass
+class ScenarioConfig:
+    wall_margin: float
+    edge_band: float
+    min_start_goal_distance: float
+    max_initial_tilt: float
+    max_initial_velocity: float
+    max_initial_angular_velocity: float
+    obstacle_counts: list[int]
+    pole_fraction: float
+    pole_radius_range: list[float]
+    pole_half_height: float
+    floating_semi_axis_range: list[float]
+    near_path_fraction: float
+    placement_along_path: list[float]
+    max_offset_from_path: float
+    min_distance_to_start_and_goal: float
+
+
+@dataclass
+class TaskConfig:
+    success_radius: float
+    episode_duration: float
+    max_obstacles: int
+    scenarios: ScenarioConfig
+
+
+@dataclass
+class GenerateScenariosConfig:
+    drone: DroneConfig
+    arena: ArenaConfig
+    task: TaskConfig
+    output_dir: str
+    grid_resolution: float
+    train_per_level: int
+    evaluation_per_level: int
+    train_seed: int
+    evaluation_seed: int
+    num_workers: int

@@ -7,9 +7,15 @@ __pycache__/
 .ipynb_checkpoints/
 MUJOCO_LOG.TXT
 
-# Resultados de treino (checkpoints, logs, vídeos)
+# Training results (checkpoints, logs, videos)
 results/
 runs/
 wandb/
 *.npz
 *.mp4
+
+# Papers used by the project (PDFs, not redistributed)
+papers/
+
+# Generated scenario banks (python scripts/generate_scenarios.py)
+scenarios/

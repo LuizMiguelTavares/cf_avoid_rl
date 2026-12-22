@@ -50,18 +50,23 @@ steps are kept short on purpose and get refined when we reach them.
 
 ### Step 4. Configuration, path check and scenario banks
 
-- First Hydra configs and their dataclasses: `drone/cf21B_500`, `arena/lab`, `sensor/omni`, and
-  obstacle sizes and curriculum levels in `task/`.
-- `cf_avoid_rl/tasks/path_check.py`: voxel grid and breadth-first search; returns whether a path
-  exists and its shortest length.
-- `scripts/generate_scenarios.py`: samples start, goal and obstacles for each curriculum level, keeps
-  only scenarios with a path, and saves the training banks and the 500-scenario evaluation set in
-  `scenarios/`. Runs once.
-- `scripts/plot_scenarios.py`: top and side views, to look at the scenarios.
-- **Decides:** start and goal ranges, ellipsoid size ranges, grid resolution, bank size per level.
-- **New dependencies:** hydra-core, scipy.
-- **Tests:** a wall of poles gives no path; a wall with a gap gives a path; an empty arena gives a
-  shortest length close to the straight-line distance.
+- First Hydra configs (`drone/cf21B_500`, `arena/lab`, `sensor/omni`, `task/obstacle_avoidance`,
+  `generate_scenarios.yaml`) and their dataclasses in `cf_avoid_rl/config.py`.
+- `cf_avoid_rl/tasks/scenarios.py`: sampling of start, goal, initial drone state and obstacles; the
+  `Scenario` type; saving and loading banks.
+- `cf_avoid_rl/tasks/path_check.py`: voxel grid, connectivity, shortest path with line-of-sight
+  shortening, and the difficulty measures.
+- `scripts/generate_scenarios.py`: generates the training banks (20 000 per level) and the
+  evaluation set (100 per level) in `scenarios/`, in parallel. Runs once.
+- `scripts/view_scenarios.py` (interactive 3D, path as wide as the drone) and
+  `scripts/plot_scenarios.py` (top and side views), both choosing scenarios by difficulty decile.
+- **Decided:** start and goal near two different side walls (0.3 to 0.8 m), at least 2.5 m apart; initial state
+  (any yaw, small tilt and velocities); half of the obstacles within 0.75 m of the start-goal line,
+  half anywhere; 0.1 m grid; shortest path and difficulty measures stored for every scenario.
+- **New dependencies:** hydra-core, scipy; plotly for development.
+- **Tests:** the configuration files match their schemas; sampling respects its ranges; a wall of
+  poles gives no path; a wall with a gap gives a path of the expected length and narrowest passage;
+  an empty arena gives the straight line; bank save and load round trip.
 - **Done when:** banks are saved and the plots of random scenarios look right.
 
 ## Phase 2: environment

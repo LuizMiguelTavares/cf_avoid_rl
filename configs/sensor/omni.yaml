@@ -1,0 +1,6 @@
+# Weightless Ouster OS0-like lidar: 360° × ±45°, split into 32 × 8 sectors.
+num_azimuth_sectors: 32
+num_elevation_sectors: 8
+max_elevation_deg: 45.0
+rays_per_sector_side: 4  # 4 × 4 rays per sector, each sector reports the nearest hit
+max_range: 3.0  # m
