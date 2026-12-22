@@ -89,9 +89,14 @@ steps are kept short on purpose and get refined when we reach them.
   the obstacles, casts the rays, builds the observation, checks terminations and computes the reward.
 - `tasks/observations.py` (6 parts, 278 numbers), `tasks/terminations.py` (success at 0.10 m,
   collision, out of arena, 10 s truncation), `tasks/rewards.py` with the first three terms
-  (`progress`, `goal_reached`, `crash`).
+  (`progress`, `goal_reached`, `crash`, weights in `configs/reward/first_training.yaml`).
+- **Decided:** finished episodes restart at once; no separate final observation (it tripled the
+  step time): the GAE leaves truncated steps out. The info dict returns each reward term and the
+  episode metrics (goal, collision, left arena, time, path efficiency, minimum clearance).
 - **Tests:** observation size and frames for a known pose; each termination; reward signs; automatic
-  reset.
+  reset of the finished environments only; truncation without termination; random flight in a scan.
+- **Measured:** 1.9 ms per step for 4096 environments (2.2 million environment steps per second),
+  most of it in the ray casting.
 - **Done when:** tests pass and a random-action rollout runs inside `lax.scan`.
 
 ### Step 7. Straight-line baseline and evaluation
@@ -110,7 +115,7 @@ steps are kept short on purpose and get refined when we reach them.
 ### Step 8. PPO
 
 - `cf_avoid_rl/agents/ppo.py`: separate actor and critic, [256, 256], tanh, small last actor layer.
-- `cf_avoid_rl/training/ppo_trainer.py`: rollout, GAE with time-limit bootstrap and update, all in
+- `cf_avoid_rl/training/ppo_trainer.py`: rollout, GAE that leaves truncated steps out, and update, all in
   one `lax.scan`; observation normalization.
 - **Tests:** GAE against a hand-computed example, with and without truncation; one update without
   NaN; determinism.

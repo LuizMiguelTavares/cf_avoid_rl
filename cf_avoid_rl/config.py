@@ -57,7 +57,15 @@ class TaskConfig:
     success_radius: float
     episode_duration: float
     max_obstacles: int
+    policy_frequency: int
+    simulation_frequency: int
+    observation: list[str]
     scenarios: ScenarioConfig
+
+
+@dataclass
+class RewardConfig:
+    weights: dict[str, float]  # term name (cf_avoid_rl/tasks/rewards.py) -> weight
 
 
 @dataclass

@@ -203,10 +203,16 @@ Left for later:
 | Reached the goal | termination (success) |
 | Hit an obstacle | termination (failure) |
 | Left the arena (including too low) | termination (failure) |
-| Exceeded 10 s | **time-limit truncation**: PPO bootstraps from the value of the last state |
+| Exceeded 10 s | **time-limit truncation**: not a failure, the episode is only cut |
 
-The crazyflow_experiments PPO treats truncation as termination (`terminations | truncations` in the
-GAE); ours fixes that (Patterson et al., 2024, section 7).
+A truncation must not be learned as a termination: the crazyflow_experiments PPO does that
+(`terminations | truncations` in the GAE), and ours fixes it (Patterson et al., 2024, section 7).
+Finished episodes restart at once, so the observation after a cut already belongs to the new
+episode. As in Brax's PPO, the GAE therefore **leaves the truncated step out** and stops the
+advantage there; the step before it bootstraps from the value of the last real observation. This
+loses one transition per cut episode, while returning a separate final observation would cast the
+rays twice and make each environment step about 3 times slower (5.5 ms instead of 1.9 ms for 4096
+environments).
 
 ### 6.7 Reward
 
@@ -371,7 +377,7 @@ are generated **once**, with everything precomputed, and saved in banks.
 
 - **pytest on CPU**, only where a bug can go unnoticed: ray casting vs `mjx.ray`; collision; world ↔
   body frame conversions; sign of each reward term; action scaling (0 = hover); GAE with time-limit
-  bootstrap against a hand-computed example; `reset` and `step` under `jit` and `vmap` (shapes, no
+  truncation against a hand-computed example; `reset` and `step` under `jit` and `vmap` (shapes, no
   NaN); determinism (same seed, same rollout); path check on hand-made layouts; export round trip.
 - Training performance is an experiment, not a test. A two-iteration training run is marked `slow`
   and runs only locally.

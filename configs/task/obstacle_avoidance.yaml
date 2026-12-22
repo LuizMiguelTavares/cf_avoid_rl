@@ -2,6 +2,11 @@
 success_radius: 0.1  # m
 episode_duration: 10.0  # s
 max_obstacles: 10
+policy_frequency: 100  # Hz, like the real control node
+simulation_frequency: 500  # Hz, Crazyflow's body-rate controller and dynamics
+
+# Parts of the observation, in this order (functions in cf_avoid_rl/tasks/observations.py)
+observation: [goal_vector, velocity, rotation_matrix, angular_velocity, rays, previous_action]
 
 scenarios:
   # Start and goal
