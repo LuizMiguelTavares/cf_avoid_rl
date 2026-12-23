@@ -19,6 +19,7 @@ from cf_avoid_rl.config import TrainConfig
 from cf_avoid_rl.envs.obstacle_avoidance_env import ObstacleAvoidanceEnv
 from cf_avoid_rl.evaluation import run_evaluation, save_evaluation
 from cf_avoid_rl.tasks.scenarios import load_bank
+from cf_avoid_rl.training.curriculum import CurriculumSettings
 from cf_avoid_rl.training.logger import TrainingLogger
 from cf_avoid_rl.training.ppo_trainer import PPOTrainer, TrainingState
 
@@ -50,6 +51,8 @@ def checkpoint_contents(states: TrainingState) -> dict:
         "normalizer": states.normalizer,
         "key": jax.random.key_data(states.key),
         "iteration": states.iteration,
+        "curriculum": states.curriculum,
+        "level": states.env_state.level,
     }
 
 
@@ -66,6 +69,8 @@ def load_checkpoint(path: Path, states: TrainingState) -> TrainingState:
         normalizer=contents["normalizer"],
         key=jax.random.wrap_key_data(contents["key"]),
         iteration=contents["iteration"],
+        curriculum=contents["curriculum"],
+        env_state=states.env_state.replace(level=contents["level"]),
     )
 
 
@@ -88,7 +93,14 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
     env = ObstacleAvoidanceEnv(
         **environment_configs, bank=train_bank, num_envs=ppo.num_envs, device=experiment.device
     )
-    trainer = PPOTrainer(env, ppo)
+    curriculum = None
+    if experiment.curriculum:
+        curriculum = CurriculumSettings(
+            experiment.curriculum_threshold,
+            experiment.curriculum_smoothing,
+            experiment.curriculum_min_iterations,
+        )
+    trainer = PPOTrainer(env, ppo, curriculum)
     evaluation_bank, _ = load_bank(Path(experiment.evaluation_bank))
     evaluation_env = ObstacleAvoidanceEnv(
         **environment_configs,
@@ -128,6 +140,7 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
         experiment.wandb_mode,
     )
 
+    obstacle_counts = config.task.scenarios.obstacle_counts
     steps_per_iteration = ppo.num_envs * ppo.rollout_steps
     chunk = experiment.iterations_per_chunk
     total_iterations = math.ceil(experiment.total_steps / steps_per_iteration / chunk) * chunk
@@ -145,6 +158,7 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
                 {
                     "iteration": iteration + step + 1,
                     "environment_steps": (iteration + step + 1) * steps_per_iteration,
+                    "obstacles": obstacle_counts[int(metrics["level"][seed, step])],
                     **{name: float(values[seed, step]) for name, values in metrics.items()},
                 }
                 for step in range(chunk)
@@ -157,7 +171,8 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
             f"{steps / 1e6:7.1f} M steps per seed, {elapsed / 60:5.1f} min | success "
             f"{np.nanmean(metrics['reached_goal_rate'][:, -1]):4.0%}, collision "
             f"{np.nanmean(metrics['collided_rate'][:, -1]):4.0%}, left arena "
-            f"{np.nanmean(metrics['left_arena_rate'][:, -1]):4.0%} (mean of {len(seed_names)} seeds)",
+            f"{np.nanmean(metrics['left_arena_rate'][:, -1]):4.0%} (mean of {len(seed_names)} seeds) | "
+            f"obstacles {[obstacle_counts[level] for level in metrics['level'][:, -1]]}",
             flush=True,
         )
 

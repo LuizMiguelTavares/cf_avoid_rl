@@ -146,8 +146,11 @@ steps are kept short on purpose and get refined when we reach them.
 
 ### Step 10. Curriculum and first real result
 
-- Curriculum on the number of active obstacles (0 to 10), driven by the success rate.
-- **Decides:** averaging window.
+- Curriculum on the number of active obstacles (0 to 10), driven by the success rate
+  (`cf_avoid_rl/training/curriculum.py`, compiled inside the training scan).
+- **Decided:** moving average of the success rate (weight 0.2), threshold 80%, at least 5
+  iterations per level; checkpoints keep each seed's level. Every run also saves its git commit.
+  The first full run starts from scratch (one procedure for the paper).
 - **Done when:** a trained policy is evaluated on the full evaluation set and compared with the
   straight-line baseline.
 

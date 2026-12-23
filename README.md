@@ -50,7 +50,7 @@ uv run python scripts/view_scenarios.py scenarios/evaluation.npz \
 Several seeds train in parallel; each run gets a folder in `results/runs/`.
 
 ```bash
-uv run python scripts/train.py experiment.name=level0 experiment.level=0
+uv run python scripts/train.py experiment.name=curriculum   # curriculum from 0 to 10 obstacles
 uv run python scripts/train.py experiment.resume=results/runs/<run folder>  # continue a run
 ```
 

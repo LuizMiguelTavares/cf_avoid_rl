@@ -78,11 +78,12 @@ def test_checkpoint_round_trip(tmp_path):
         tmp_path / CHECKPOINT, trainer.init_seeds(agent_keys, environment_keys)
     )
 
-    for name in ("params", "optimizer_state", "normalizer", "iteration"):
+    for name in ("params", "optimizer_state", "normalizer", "iteration", "curriculum"):
         jax.tree.map(np.testing.assert_array_equal, getattr(restored, name), getattr(trained, name))
     np.testing.assert_array_equal(
         jax.random.key_data(restored.key), jax.random.key_data(trained.key)
     )
+    np.testing.assert_array_equal(restored.env_state.level, trained.env_state.level)
 
 
 @pytest.mark.slow
@@ -97,6 +98,10 @@ def test_experiment_runs_and_resumes(tmp_path):
         iterations_per_chunk=2,
         evaluation_every_steps=64,
         level=0,
+        curriculum=True,
+        curriculum_threshold=0.8,
+        curriculum_smoothing=0.2,
+        curriculum_min_iterations=5,
         deterministic=False,
         device="cpu",
         train_bank=str(tmp_path / "train.npz"),

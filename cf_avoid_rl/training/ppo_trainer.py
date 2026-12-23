@@ -21,6 +21,12 @@ from cf_avoid_rl.agents.ppo import (
 )
 from cf_avoid_rl.config import PPOConfig
 from cf_avoid_rl.envs.obstacle_avoidance_env import EnvState, ObstacleAvoidanceEnv
+from cf_avoid_rl.training.curriculum import (
+    CurriculumProgress,
+    CurriculumSettings,
+    advance,
+    new_progress,
+)
 
 ACTION_SIZE = 4
 
@@ -34,6 +40,7 @@ class TrainingState:
     observation: Array  # raw observation of every environment
     key: Array
     iteration: Array
+    curriculum: CurriculumProgress  # the level itself is env_state.level
 
 
 @struct.dataclass
@@ -111,13 +118,20 @@ def episode_metrics(sums: dict) -> dict:
 class PPOTrainer:
     """Trains a PPO agent on the obstacle avoidance environment."""
 
-    def __init__(self, env: ObstacleAvoidanceEnv, config: PPOConfig):
+    def __init__(
+        self,
+        env: ObstacleAvoidanceEnv,
+        config: PPOConfig,
+        curriculum: CurriculumSettings | None = None,
+    ):
+        """Without curriculum settings, the training stays at the level it starts at."""
         if env.num_envs != config.num_envs:
             raise ValueError("The environment must have config.num_envs environments")
         if (config.num_envs * config.rollout_steps) % config.num_minibatches != 0:
             raise ValueError("The batch must split into equal minibatches")
         self.env = env
         self.config = config
+        self.curriculum = curriculum
         self.agent = PPO(env.observation_size, ACTION_SIZE, config)
         self.train = jax.jit(self.run_iterations, static_argnames="num_iterations")
         self.train_seeds = jax.jit(self.run_iterations_for_seeds, static_argnames="num_iterations")
@@ -140,6 +154,7 @@ class PPOTrainer:
             observation=observation,
             key=key,
             iteration=jnp.array(0),
+            curriculum=new_progress(),
         )
 
     def init_seeds(
@@ -168,6 +183,22 @@ class PPOTrainer:
         )
         state, losses = self.update(state, rollout, advantage, returns)
         metrics = {**losses, **episode_metrics(sums), "reward": jnp.mean(rollout.reward)}
+        metrics["level"] = state.env_state.level
+        if self.curriculum is not None:
+            progress, level = advance(
+                state.curriculum,
+                state.env_state.level,
+                metrics["reached_goal_rate"],
+                self.curriculum.threshold,
+                self.curriculum.smoothing,
+                self.curriculum.min_iterations,
+                max_level=self.env.num_levels - 1,
+            )
+            # New episodes draw their scenarios at the new level; running ones finish as they are.
+            state = state.replace(
+                curriculum=progress, env_state=state.env_state.replace(level=level)
+            )
+            metrics["curriculum_success_average"] = progress.success_average
         return state.replace(iteration=state.iteration + 1), metrics
 
     def collect(self, state: TrainingState) -> tuple[TrainingState, Rollout, dict]:

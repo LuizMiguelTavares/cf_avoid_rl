@@ -244,8 +244,12 @@ well below the crash penalty; otherwise crashing early becomes a good strategy.
 
 ### 6.8 Curriculum
 
-Active obstacles go 0 → 2 → 4 → 6 → 8 → 10; the level goes up when the success rate passes 80%
-*(averaging window to confirm)*. The function-registry pattern applies here too.
+Active obstacles go 0 → 2 → 4 → 6 → 8 → 10, one level per seed (`training/curriculum.py`). After
+every training iteration a moving average of the success rate is updated (weight 0.2 for the newest
+iteration; each iteration ends hundreds of episodes). A seed moves up once the average reaches 80%
+and it has spent at least 5 iterations at the level; the average then starts again. Levels never go
+down. New episodes draw their scenarios at the new level while running ones finish, so the switch is
+gradual. The agent does not observe the level; it only sees the obstacles through the rays.
 
 ## 7. Sensor: analytic ray casting
 
@@ -446,7 +450,6 @@ be trained inside a `lax.scan` and does not follow these decisions.
 ## 16. Open items
 
 - Difficulty level from 1 to 10, from the stored measures (after the first results).
-- Curriculum averaging window.
 - MPPI tuning.
 - Statistics for the paper across seeds (bootstrap, tolerance intervals): step 15.
 

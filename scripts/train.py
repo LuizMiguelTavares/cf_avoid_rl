@@ -8,6 +8,7 @@ results/runs/<name>_<date>/; with experiment.wandb_mode=online it also logs to w
 """
 
 import os
+import subprocess
 
 # The lab laptop's GPU is shared with the desktop: let JAX take memory as it needs it.
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
@@ -35,6 +36,14 @@ def main(cfg) -> None:
         run_dir = Path("results/runs") / f"{config.experiment.name}_{stamp}"
         run_dir.mkdir(parents=True)
         (run_dir / "config.yaml").write_text(OmegaConf.to_yaml(cfg))
+        # The code version, so the run can be reproduced; a "+" marks uncommitted changes.
+        commit = subprocess.run(
+            ["git", "describe", "--always", "--dirty=+"],
+            check=False,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        (run_dir / "git_commit.txt").write_text(commit + "\n")
     print(f"run folder: {run_dir}")
     run_experiment(config, run_dir)
 

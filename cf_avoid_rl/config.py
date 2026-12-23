@@ -121,7 +121,11 @@ class ExperimentConfig:
     total_steps: int  # environment steps per seed
     iterations_per_chunk: int  # compiled together; metrics are logged between chunks
     evaluation_every_steps: int
-    level: int  # curriculum level of the training scenarios (fixed until the curriculum, step 10)
+    level: int  # curriculum level the training starts at
+    curriculum: bool  # move each seed up a level once it masters the current one
+    curriculum_threshold: float  # moving average of the success rate that moves a seed up
+    curriculum_smoothing: float  # weight of the newest iteration in that average
+    curriculum_min_iterations: int  # iterations a seed stays at least at every level
     deterministic: bool  # identical results in every process, about 30% slower on the GPU
     device: str
     train_bank: str
