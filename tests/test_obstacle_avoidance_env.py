@@ -103,6 +103,30 @@ def test_progress_reward(env, reset, step):
     np.testing.assert_allclose(info["reward_terms"]["progress"], 0.01, atol=0.001)
 
 
+def test_flight_metrics(env, reset, step):
+    state, _ = reset(jax.random.key(0), MOVING_TO_GOAL)  # facing +x, flying +x at 1 m/s
+    climb = jnp.tile(jnp.array([0.0, 0.0, 0.0, 0.2]), (NUM_ENVS, 1))
+    for _ in range(4):
+        state, _, _, _, _, info = step(state, climb)
+    # The action changed only in the first step (from 0 to 0.2): RMS over 4 steps = 0.2 / 2.
+    np.testing.assert_allclose(info["rms_action_change"], 0.1, rtol=1e-5)
+    assert np.all(info["mean_yaw_error"] < 0.05)  # flying along its heading
+    assert np.all(np.isfinite(info["rms_angular_velocity"]))
+
+
+def test_new_reward_terms_are_computed_by_the_environment():
+    bank = stack_scenarios(
+        [make_scenario(0, [0.0, 0.0, 1.5], [2.0, 0.0, 1.5], velocity=(1.0, 0, 0))]
+    )
+    weights = {"yaw_alignment": 1.0, "body_rate": -1.0, "action_change": -1.0}
+    env = make_env(bank, NUM_ENVS, reward_weights=weights)
+    state, _ = jax.jit(env.reset)(jax.random.key(0), 0)
+    _, _, reward, _, _, info = jax.jit(env.step)(state, HOVER)
+    # 1 m/s along the heading for 0.01 s, no rotation, no change of action.
+    np.testing.assert_allclose(info["reward_terms"]["yaw_alignment"], 0.01, atol=1e-3)
+    np.testing.assert_allclose(reward, info["reward_terms"]["yaw_alignment"], atol=1e-6)
+
+
 def test_truncation_restarts_without_terminating(env, reset):
     nudge = jnp.tile(jnp.array([0.0, 0.0, 0.01, 0.0]), (NUM_ENVS, 1))  # slow yaw, no climb
 

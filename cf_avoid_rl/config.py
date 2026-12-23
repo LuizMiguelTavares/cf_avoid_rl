@@ -66,6 +66,7 @@ class TaskConfig:
 @dataclass
 class RewardConfig:
     weights: dict[str, float]  # term name (cf_avoid_rl/tasks/rewards.py) -> weight
+    proximity_margin: float  # m, from the drone's sphere to an obstacle, for obstacle_proximity
 
 
 @dataclass

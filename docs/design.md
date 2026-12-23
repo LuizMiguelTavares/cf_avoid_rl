@@ -238,9 +238,15 @@ well below the crash penalty; otherwise crashing early becomes a good strategy.
 | `body_rate` | \|angular velocity\|² | −0.01 per second | ≤ 0.9 |
 | `action_change` | \|action − previous action\|² | −0.01 per second | small |
 
-- **Proximity margin:** 0.3 m, from the drone's collision sphere to the obstacle surface.
+- **Proximity margin:** 0.3 m, from the drone's collision sphere to the obstacle surface
+  (`proximity_margin` in the reward YAML).
 - **First training:** only `progress`, `goal_reached` and `crash`, to test the environment and PPO.
   The other terms are then added one at a time, which also serves as the paper's ablation.
+- **All seven terms are implemented** (`tasks/rewards.py`). The continuous ones, multiplied by `dt`:
+  `obstacle_proximity` = clip(1 − clearance / margin, 0, 1); `yaw_alignment` = horizontal speed ×
+  exp(−yaw error), where the yaw error is the angle between the heading and the horizontal
+  direction of flight; `body_rate` = |ω|²; `action_change` = |aₜ − aₜ₋₁|², with aₜ₋₁ = 0 on the
+  first step of an episode. Their weights are chosen per experiment in a reward YAML.
 
 ### 6.8 Curriculum
 
@@ -401,6 +407,11 @@ are generated **once**, with everything precomputed, and saved in banks.
   goal, **path efficiency** (shortest path to the goal sphere, i.e. shortest path length minus the
   success radius, over the flown distance; also logged during training for successful episodes),
   and each reward term. Return is not comparable across reward versions; the metrics are.
+- **Flight metrics**, one per new reward term, so each term is judged by what it should change:
+  mean yaw error (rad, averaged with the horizontal speed as weight, so hovering does not count),
+  RMS angular velocity (rad/s) and RMS action change per step. The minimum clearance already serves
+  the proximity term. Per scenario in `episodes.csv`; averaged over all episodes of each number of
+  obstacles in `summary.csv`.
 - Bootstrap confidence intervals and tolerance intervals; no standard error.
 - **Baselines:** the tuned MPPI from crazyflow_experiments and a straight-line flight to the goal
   that ignores the obstacles (`baselines/straight_line.py`). The straight line also checks the

@@ -56,9 +56,13 @@ def test_tables(three_ways_to_end, tmp_path):
     assert [row["outcome"] for row in rows] == ["reached_goal", "collided", "timed_out"]
     assert [row["obstacles"] for row in rows] == [0, 1, 0]
 
+    assert all(row["rms_action_change"] == 0.0 for row in rows)  # hovering never changes action
+
     summary = summary_by_obstacles(rows)
     assert [row["obstacles"] for row in summary] == [0, 1]
     assert summary[0]["reached_goal_rate"] == 0.5 and summary[1]["collided_rate"] == 1.0
+    for name in ("mean_yaw_error", "mean_rms_angular_velocity", "mean_rms_action_change"):
+        assert name in summary[0]
 
     write_csv(tmp_path / "episodes.csv", rows)
     with open(tmp_path / "episodes.csv") as file:

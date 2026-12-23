@@ -20,7 +20,7 @@ from cf_avoid_rl.envs.drone_env import DroneEnv
 from cf_avoid_rl.sensors.raycast import cast_rays, omni_ray_directions
 from cf_avoid_rl.tasks.observations import OBSERVATION_PARTS, DroneView
 from cf_avoid_rl.tasks.obstacles import Obstacles, clearance, move_obstacles
-from cf_avoid_rl.tasks.rewards import REWARD_TERMS, Transition
+from cf_avoid_rl.tasks.rewards import REWARD_TERMS, Transition, yaw_error
 from cf_avoid_rl.tasks.scenarios import Scenario
 from cf_avoid_rl.tasks.terminations import collided, left_arena, reached_goal
 
@@ -37,6 +37,11 @@ class EnvState:
     distance_to_goal: Array  # (N,) m, after the last step
     flown_distance: Array  # (N,) m since the episode started
     min_clearance: Array  # (N,) m, smallest clearance since the episode started
+    # Sums over the steps of the episode, for the flight metrics:
+    yaw_error_times_speed: Array  # (N,) rad·m/s: yaw error weighted by horizontal speed
+    horizontal_speed_sum: Array  # (N,) m/s
+    angular_velocity_squared_sum: Array  # (N,) rad²/s²
+    action_change_squared_sum: Array  # (N,)
     level: Array  # () curriculum level of the scenarios drawn at resets
     key: Array  # random key for drawing scenarios
 
@@ -101,6 +106,7 @@ class ObstacleAvoidanceEnv:
         self.observation_layout = self.measure_observation_layout(task.observation, sensor)
         self.observation_size = max(part.stop for part in self.observation_layout.values())
         self.reward_weights = dict(reward.weights)
+        self.proximity_margin = reward.proximity_margin
 
     @staticmethod
     def measure_observation_layout(names: list[str], sensor: SensorConfig) -> dict[str, slice]:
@@ -142,6 +148,10 @@ class ObstacleAvoidanceEnv:
             distance_to_goal=zeros,
             flown_distance=zeros,
             min_clearance=zeros,
+            yaw_error_times_speed=zeros,
+            horizontal_speed_sum=zeros,
+            angular_velocity_squared_sum=zeros,
+            action_change_squared_sum=zeros,
             level=jnp.asarray(level),
             key=key,
         )
@@ -162,7 +172,7 @@ class ObstacleAvoidanceEnv:
         previous_position = self.drone_env.drone_state(state.drone)[0]
         drone = self.drone_env.step(state.drone, action)
         obstacles = move_obstacles(state.obstacles, self.dt)
-        position = self.drone_env.drone_state(drone)[0]
+        position, rotation, velocity, angular_velocity = self.drone_env.drone_state(drone)
 
         goal = state.scenario.goal
         clearances = jax.vmap(clearance, in_axes=(0, 0, None))(
@@ -181,6 +191,14 @@ class ObstacleAvoidanceEnv:
             distance_to_goal=distance,
             reached_goal=reached,
             crashed=hit | left,
+            clearance=clearances,
+            rotation=rotation,
+            velocity=velocity,
+            angular_velocity=angular_velocity,
+            action=action,
+            previous_action=state.previous_action,
+            dt=self.dt,
+            proximity_margin=self.proximity_margin,
         )
         reward_terms = {
             name: weight * jax.vmap(REWARD_TERMS[name])(transition)
@@ -188,6 +206,8 @@ class ObstacleAvoidanceEnv:
         }
         reward = sum(reward_terms.values())
 
+        horizontal_speed = jnp.linalg.norm(velocity[:, :2], axis=-1)
+        yaw_errors = jax.vmap(yaw_error)(rotation, velocity)
         state = state.replace(
             drone=drone,
             obstacles=obstacles,
@@ -197,6 +217,12 @@ class ObstacleAvoidanceEnv:
             flown_distance=state.flown_distance
             + jnp.linalg.norm(position - previous_position, axis=-1),
             min_clearance=jnp.minimum(state.min_clearance, clearances),
+            yaw_error_times_speed=state.yaw_error_times_speed + yaw_errors * horizontal_speed,
+            horizontal_speed_sum=state.horizontal_speed_sum + horizontal_speed,
+            angular_velocity_squared_sum=state.angular_velocity_squared_sum
+            + jnp.sum(angular_velocity**2, axis=-1),
+            action_change_squared_sum=state.action_change_squared_sum
+            + jnp.sum((action - transition.previous_action) ** 2, axis=-1),
         )
         info = {
             "reward_terms": reward_terms,
@@ -212,6 +238,11 @@ class ObstacleAvoidanceEnv:
             ),
             "min_clearance": state.min_clearance,
             "flown_distance": state.flown_distance,
+            # Flight metrics of the episode so far:
+            # yaw error averaged with horizontal speed as weight, so hovering does not count
+            "mean_yaw_error": state.yaw_error_times_speed / state.horizontal_speed_sum,
+            "rms_angular_velocity": jnp.sqrt(state.angular_velocity_squared_sum / steps),
+            "rms_action_change": jnp.sqrt(state.action_change_squared_sum / steps),
             "position": position,
         }
 
@@ -280,4 +311,10 @@ class ObstacleAvoidanceEnv:
             distance_to_goal=jnp.where(started, start_distance, state.distance_to_goal),
             flown_distance=jnp.where(started, 0.0, state.flown_distance),
             min_clearance=jnp.where(started, jnp.inf, state.min_clearance),
+            yaw_error_times_speed=jnp.where(started, 0.0, state.yaw_error_times_speed),
+            horizontal_speed_sum=jnp.where(started, 0.0, state.horizontal_speed_sum),
+            angular_velocity_squared_sum=jnp.where(
+                started, 0.0, state.angular_velocity_squared_sum
+            ),
+            action_change_squared_sum=jnp.where(started, 0.0, state.action_change_squared_sum),
         )

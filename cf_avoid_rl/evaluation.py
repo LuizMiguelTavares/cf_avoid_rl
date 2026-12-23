@@ -30,6 +30,9 @@ class EpisodeResults:
     path_efficiency: Array  # shortest path to the goal sphere / flown distance; NaN if not reached
     min_clearance: Array  # m
     flown_distance: Array  # m
+    mean_yaw_error: Array  # rad, weighted by horizontal speed; NaN if the drone never moved
+    rms_angular_velocity: Array  # rad/s
+    rms_action_change: Array  # per step, in action units
     trajectory: Array  # (steps, scenarios, 3) position after every step, valid until episode_time
 
 
@@ -44,7 +47,7 @@ def run_evaluation(
         raise ValueError("Evaluation needs one environment per scenario of the bank")
     state, observation = env.reset_to(env.bank, key)
     nothing = jnp.zeros(env.num_envs)
-    results = (jnp.full(env.num_envs, -1), nothing, nothing, nothing, nothing)
+    results = (jnp.full(env.num_envs, -1),) + (nothing,) * 7  # outcome, then the 7 metrics
 
     def step(carry, _):
         state, observation, finished, results = carry
@@ -59,6 +62,9 @@ def run_evaluation(
             info["path_efficiency"],
             info["min_clearance"],
             info["flown_distance"],
+            info["mean_yaw_error"],
+            info["rms_angular_velocity"],
+            info["rms_action_change"],
         )
         results = jax.tree.map(lambda now, before: jnp.where(ending, now, before), new, results)
         return (state, observation, finished | ending, results), info["position"]
@@ -94,6 +100,9 @@ def scenario_table(results: EpisodeResults, bank: Scenario) -> list[dict]:
                 "path_efficiency": float(results.path_efficiency[index]),
                 "min_clearance": float(results.min_clearance[index]),
                 "flown_distance": float(results.flown_distance[index]),
+                "mean_yaw_error": float(results.mean_yaw_error[index]),
+                "rms_angular_velocity": float(results.rms_angular_velocity[index]),
+                "rms_action_change": float(results.rms_action_change[index]),
             }
         )
     return rows
@@ -105,6 +114,7 @@ def summary_by_obstacles(rows: list[dict]) -> list[dict]:
     for count in sorted({row["obstacles"] for row in rows}):
         group = [row for row in rows if row["obstacles"] == count]
         reached = [row for row in group if row["outcome"] == "reached_goal"]
+        yaw_errors = [row["mean_yaw_error"] for row in group if np.isfinite(row["mean_yaw_error"])]
         summary.append(
             {
                 "obstacles": count,
@@ -123,6 +133,13 @@ def summary_by_obstacles(rows: list[dict]) -> list[dict]:
                 if reached
                 else np.nan,
                 "mean_min_clearance": np.mean([row["min_clearance"] for row in group]),
+                # How the drone flies, over all episodes (a drone that never moved has no yaw
+                # error)
+                "mean_yaw_error": np.mean(yaw_errors) if yaw_errors else np.nan,
+                "mean_rms_angular_velocity": np.mean(
+                    [row["rms_angular_velocity"] for row in group]
+                ),
+                "mean_rms_action_change": np.mean([row["rms_action_change"] for row in group]),
             }
         )
     return summary

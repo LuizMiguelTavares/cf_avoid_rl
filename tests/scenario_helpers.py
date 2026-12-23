@@ -1,5 +1,6 @@
 """Helpers shared by the tests: configuration files and hand-made scenarios."""
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -49,14 +50,22 @@ def make_scenario(level, start, goal, yaw=0.0, velocity=(0.0, 0.0, 0.0), sphere=
     )
 
 
-def make_env(bank: Scenario, num_envs: int) -> ObstacleAvoidanceEnv:
-    """The obstacle avoidance environment with the project's configuration files, on the CPU."""
+def make_env(
+    bank: Scenario, num_envs: int, reward_weights: dict[str, float] | None = None
+) -> ObstacleAvoidanceEnv:
+    """The obstacle avoidance environment with the project's configuration files, on the CPU.
+
+    `reward_weights` replaces the weights of the first training's reward.
+    """
+    reward = load("reward", "first_training", RewardConfig)
+    if reward_weights is not None:
+        reward = dataclasses.replace(reward, weights=reward_weights)
     return ObstacleAvoidanceEnv(
         load("drone", "cf21B_500", DroneConfig),
         load("arena", "lab", ArenaConfig),
         load("sensor", "omni", SensorConfig),
         load("task", "obstacle_avoidance", TaskConfig),
-        load("reward", "first_training", RewardConfig),
+        reward,
         bank,
         num_envs,
         device="cpu",

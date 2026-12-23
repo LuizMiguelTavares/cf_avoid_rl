@@ -3,3 +3,4 @@ weights:
   progress: 1.0  # per meter gained toward the goal
   goal_reached: 10.0  # once, on reaching the goal
   crash: -10.0  # once, on hitting an obstacle or leaving the arena
+proximity_margin: 0.3  # m, used only by the obstacle_proximity term
