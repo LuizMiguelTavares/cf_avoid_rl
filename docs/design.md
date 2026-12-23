@@ -340,6 +340,18 @@ are generated **once**, with everything precomputed, and saved in banks.
   (every iteration of every seed), `evaluations.csv`, the per-scenario results and flown
   trajectories of the last and final evaluations, and a checkpoint (networks, normalization,
   optimizer, iteration; the environments restart fresh). `experiment.resume=<folder>` continues it.
+  A run resumed with code that logs other metrics stops with an error instead of mixing columns.
+- **Starting from another run:** `experiment.initialize_from=<folder>` starts a *new* run from that
+  run's networks and observation normalization (seed i from its seed i); optimizer, iteration and
+  curriculum start fresh, and the level comes from `experiment.level`.
+  `experiment.reset_action_std=true` also restarts the action standard deviation at
+  `ppo.initial_action_std`, to explore again; otherwise the learned one is kept.
+- **Training metrics** (`metrics.csv`, wandb `train/`): episode outcomes, reward terms, PPO losses,
+  approximate KL, clipped fraction, explained variance, the action standard deviation (mean and
+  one column per action entry), the curriculum level and `wall_time` (seconds since the run
+  started, continued across resumes; the same value for the iterations of one chunk). The KL is
+  Schulman's (r − 1) − log r computed from log r, so a ratio that rounds to 0 in float32 does not
+  make it infinite.
 - **Deterministic GPU kernels by default** (`experiment.deterministic`), for identical results in
   every process.
 - **Networks:** separate actor and critic MLPs, [256, 256], tanh activation, observation

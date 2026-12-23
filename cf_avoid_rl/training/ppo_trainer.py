@@ -28,7 +28,8 @@ from cf_avoid_rl.training.curriculum import (
     new_progress,
 )
 
-ACTION_SIZE = 4
+ACTION_NAMES = ("roll_rate", "pitch_rate", "yaw_rate", "collective_acceleration")
+ACTION_SIZE = len(ACTION_NAMES)
 
 
 @struct.dataclass
@@ -285,5 +286,8 @@ class PPOTrainer:
         metrics = jax.tree.map(jnp.mean, metrics)
         returns_variance = jnp.var(returns)
         metrics["explained_variance"] = 1.0 - jnp.var(returns - rollout.value) / returns_variance
-        metrics["action_std"] = jnp.mean(jnp.exp(params.actor["params"]["log_std"]))
+        action_std = jnp.exp(params.actor["params"]["log_std"])
+        metrics["action_std"] = jnp.mean(action_std)
+        for index, name in enumerate(ACTION_NAMES):
+            metrics[f"action_std/{name}"] = action_std[index]
         return state.replace(params=params, optimizer_state=optimizer_state, key=key), metrics

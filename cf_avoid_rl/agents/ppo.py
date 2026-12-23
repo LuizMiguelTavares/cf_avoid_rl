@@ -143,7 +143,8 @@ class PPO:
 
         mean, log_std = self.actor.apply(params.actor, batch["observation"])
         log_prob = gaussian_log_prob(mean, log_std, batch["action"])
-        ratio = jnp.exp(log_prob - batch["log_prob"])
+        log_ratio = log_prob - batch["log_prob"]
+        ratio = jnp.exp(log_ratio)
         clipped = jnp.clip(ratio, 1.0 - self.config.clip_ratio, 1.0 + self.config.clip_ratio)
         advantage = batch["advantage"]
         policy_loss = -average(jnp.minimum(ratio * advantage, clipped * advantage))
@@ -161,7 +162,9 @@ class PPO:
             "policy_loss": policy_loss,
             "value_loss": value_loss,
             "entropy": entropy,
-            "approximate_kl": average((ratio - 1.0) - jnp.log(ratio)),
+            # (ratio - 1) - log(ratio), written with the log ratio: a tiny ratio rounds to 0 in
+            # float32 and its log would be infinite (Schulman, "Approximating KL Divergence").
+            "approximate_kl": average(jnp.expm1(log_ratio) - log_ratio),
             "clipped_fraction": average((jnp.abs(ratio - 1.0) > self.config.clip_ratio) * 1.0),
         }
         return loss, metrics

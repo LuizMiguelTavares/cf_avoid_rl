@@ -9,6 +9,7 @@ import pytest
 from scenario_helpers import load, make_env, make_scenario
 
 from cf_avoid_rl.agents.ppo import (
+    PPO,
     gaussian_log_prob,
     new_normalizer,
     normalize,
@@ -16,7 +17,7 @@ from cf_avoid_rl.agents.ppo import (
 )
 from cf_avoid_rl.config import PPOConfig
 from cf_avoid_rl.tasks.scenarios import stack_scenarios
-from cf_avoid_rl.training.ppo_trainer import PPOTrainer, Rollout, compute_gae
+from cf_avoid_rl.training.ppo_trainer import ACTION_NAMES, PPOTrainer, Rollout, compute_gae
 
 
 def test_gae_by_hand():
@@ -65,6 +66,29 @@ def test_gaussian_log_prob():
     np.testing.assert_allclose(gaussian_log_prob(mean, log_std, action), expected, rtol=1e-6)
 
 
+def test_approximate_kl_stays_finite_when_a_sample_becomes_very_unlikely():
+    """A log ratio of -200 makes the ratio round to 0 in float32; the KL must still be finite.
+
+    (r - 1) - log r with log r = -200 is -1 + 200 = 199.
+    """
+    config = dataclasses.replace(load("ppo", "default", PPOConfig), hidden_sizes=[8])
+    agent = PPO(observation_size=3, action_size=4, config=config)
+    params = agent.init(jax.random.key(0))
+    observation, action = jnp.zeros((2, 3)), jnp.zeros((2, 4))
+    mean, log_std = agent.actor.apply(params.actor, observation)
+    log_prob = gaussian_log_prob(mean, log_std, action)
+    batch = {
+        "observation": observation,
+        "action": action,
+        "log_prob": log_prob + jnp.array([0.0, 200.0]),  # log ratios 0 and -200
+        "advantage": jnp.zeros(2),
+        "return": jnp.zeros(2),
+        "keep": jnp.ones(2),
+    }
+    _, metrics = agent.loss(params, batch)
+    np.testing.assert_allclose(metrics["approximate_kl"], (0.0 + 199.0) / 2, rtol=1e-5)
+
+
 @pytest.fixture(scope="module")
 def trainer() -> PPOTrainer:
     bank = stack_scenarios([make_scenario(0, [-2.0, 0.0, 1.5], [2.0, 0.0, 1.5])])
@@ -98,3 +122,13 @@ def test_training_iterations_run_and_repeat(trainer):
     changed = jax.tree.map(lambda a, b: not np.allclose(a, b), start, first.params)
     assert any(jax.tree.leaves(changed))
     jax.tree.map(np.testing.assert_array_equal, first.params, second.params)
+
+
+def test_training_logs_the_std_of_every_action_entry(trainer):
+    state, metrics = trainer.train(
+        trainer.init(jax.random.key(0), jax.random.key(1)), num_iterations=1
+    )
+    action_std = np.exp(state.params.actor["params"]["log_std"])
+    for index, name in enumerate(ACTION_NAMES):
+        np.testing.assert_allclose(metrics[f"action_std/{name}"][-1], action_std[index], rtol=1e-6)
+    np.testing.assert_allclose(metrics["action_std"][-1], action_std.mean(), rtol=1e-6)

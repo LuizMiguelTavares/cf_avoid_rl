@@ -12,8 +12,19 @@ import wandb
 
 
 def append_rows(path: Path, rows: list[dict]) -> None:
-    """Append rows to a CSV file, writing the header when the file is new."""
+    """Append rows to a CSV file, writing the header when the file is new.
+
+    Rows must have the file's columns: appended under another header, values would land in the
+    wrong columns (as when a run is resumed with code that logs different metrics).
+    """
     is_new = not path.exists()
+    if not is_new:
+        with open(path, newline="") as file:
+            header = next(csv.reader(file))
+        if header != list(rows[0]):
+            raise ValueError(
+                f"{path} has other columns than the new rows: was the run started with other code?"
+            )
     with open(path, "a", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         if is_new:

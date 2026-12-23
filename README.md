@@ -52,6 +52,9 @@ Several seeds train in parallel; each run gets a folder in `results/runs/`.
 ```bash
 uv run python scripts/train.py experiment.name=curriculum   # curriculum from 0 to 10 obstacles
 uv run python scripts/train.py experiment.resume=results/runs/<run folder>  # continue a run
+# A new run that starts from another run's networks (add experiment.reset_action_std=true to explore again)
+uv run python scripts/train.py experiment.name=from_curriculum experiment.level=2 \
+    experiment.initialize_from=results/runs/<run folder>
 ```
 
 Metrics go live to wandb (log in once with `uv run wandb login`; see the project `cf_avoid_rl`,

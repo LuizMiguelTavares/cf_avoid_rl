@@ -4,6 +4,7 @@ Call `run_experiment` before anything else runs on JAX: it switches on determini
 and XLA reads that setting only when it starts.
 """
 
+import csv
 import math
 import os
 import time
@@ -74,6 +75,40 @@ def load_checkpoint(path: Path, states: TrainingState) -> TrainingState:
     )
 
 
+def load_networks(
+    path: Path, states: TrainingState, reset_action_std_to: float | None = None
+) -> TrainingState:
+    """Start from the networks and observation normalization of another run's checkpoint.
+
+    Seed i takes the networks of the other run's seed i. Everything else stays freshly initialized:
+    optimizer, iteration, curriculum and environments. With `reset_action_std_to`, the action
+    standard deviation starts again at that value instead of the one the other run learned.
+    """
+    contents = serialization.from_bytes(checkpoint_contents(states), path.read_bytes())
+    fresh_shapes = jax.tree.map(np.shape, (states.params, states.normalizer))
+    loaded_shapes = jax.tree.map(np.shape, (contents["params"], contents["normalizer"]))
+    if fresh_shapes != loaded_shapes:
+        raise ValueError(f"{path} has other networks or another number of seeds than this run")
+    params = contents["params"]
+    if reset_action_std_to is not None:
+        actor = params.actor["params"]
+        log_std = jnp.full_like(actor["log_std"], np.log(reset_action_std_to))
+        params = params.replace(actor={**params.actor, "params": {**actor, "log_std": log_std}})
+    return states.replace(params=params, normalizer=contents["normalizer"])
+
+
+def previous_wall_time(run_dir: Path) -> float:
+    """Seconds of training already logged in the run folder: 0 for a new run."""
+    path = run_dir / "metrics.csv"
+    if not path.exists():
+        return 0.0
+    last_row = {}
+    with open(path, newline="") as file:
+        for last_row in csv.DictReader(file):
+            pass
+    return float(last_row.get("wall_time", 0.0))
+
+
 def run_experiment(config: TrainConfig, run_dir: Path) -> None:
     """Train every seed of the experiment; continue from `run_dir`'s checkpoint if there is one."""
     experiment, ppo = config.experiment, config.ppo
@@ -124,8 +159,14 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
         seed_keys(experiment.environment_seeds, stream=1),
         experiment.level,
     )
-    if (run_dir / CHECKPOINT).exists():
+    if (run_dir / CHECKPOINT).exists():  # resuming this run comes before initialize_from
         states = load_checkpoint(run_dir / CHECKPOINT, states)
+    elif experiment.initialize_from:
+        states = load_networks(
+            Path(experiment.initialize_from) / CHECKPOINT,
+            states,
+            ppo.initial_action_std if experiment.reset_action_std else None,
+        )
 
     seed_names = [
         f"agent{agent}-environment{environment}"
@@ -148,16 +189,18 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
     next_evaluation = (iteration * steps_per_iteration // experiment.evaluation_every_steps + 1) * (
         experiment.evaluation_every_steps
     )
-    began = time.perf_counter()
+    began = time.perf_counter() - previous_wall_time(run_dir)  # a resumed run keeps counting
 
     while iteration < total_iterations:
         states, metrics = trainer.train_seeds(states, num_iterations=chunk)
         metrics = jax.device_get(metrics)  # each entry: (seeds, iterations of the chunk)
+        elapsed = time.perf_counter() - began
         for seed in range(len(seed_names)):
             rows = [
                 {
                     "iteration": iteration + step + 1,
                     "environment_steps": (iteration + step + 1) * steps_per_iteration,
+                    "wall_time": elapsed,  # seconds, at the end of the chunk
                     "obstacles": obstacle_counts[int(metrics["level"][seed, step])],
                     **{name: float(values[seed, step]) for name, values in metrics.items()},
                 }
@@ -166,7 +209,6 @@ def run_experiment(config: TrainConfig, run_dir: Path) -> None:
             logger.log_training(seed, rows)
         iteration += chunk
         steps = iteration * steps_per_iteration
-        elapsed = time.perf_counter() - began
         print(
             f"{steps / 1e6:7.1f} M steps per seed, {elapsed / 60:5.1f} min | success "
             f"{np.nanmean(metrics['reached_goal_rate'][:, -1]):4.0%}, collision "

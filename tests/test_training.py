@@ -22,6 +22,8 @@ from cf_avoid_rl.tasks.scenarios import save_bank, stack_scenarios
 from cf_avoid_rl.training.experiment import (
     CHECKPOINT,
     load_checkpoint,
+    load_networks,
+    previous_wall_time,
     run_experiment,
     save_checkpoint,
     seed_keys,
@@ -67,6 +69,48 @@ def test_logger_writes_csv_files(tmp_path):
     assert read_csv(tmp_path / "evaluations.csv")[0]["reached_goal_rate"] == "1.0"
 
 
+def test_logger_refuses_rows_with_other_columns(tmp_path):
+    logger = TrainingLogger(tmp_path, ["first"], "test", {}, "project", "disabled")
+    logger.log_training(0, [{"iteration": 1, "environment_steps": 10, "reward": 0.5}])
+    with pytest.raises(ValueError, match="other columns"):
+        logger.log_training(0, [{"iteration": 2, "environment_steps": 20, "wall_time": 1.0}])
+
+
+def test_previous_wall_time(tmp_path):
+    assert previous_wall_time(tmp_path) == 0.0  # new run
+    (tmp_path / "metrics.csv").write_text("iteration,reward\n1,0.5\n")
+    assert previous_wall_time(tmp_path) == 0.0  # run logged before the column existed
+    (tmp_path / "metrics.csv").write_text("iteration,wall_time\n1,12.5\n2,30.0\n")
+    assert previous_wall_time(tmp_path) == 30.0
+
+
+def test_load_networks_starts_a_new_run_from_another_runs_networks(tmp_path):
+    config = dataclasses.replace(load("ppo", "default", PPOConfig), **TINY_PPO)
+    trainer = PPOTrainer(make_env(tiny_bank(), 4), config)
+    agent_keys, environment_keys = seed_keys([0, 1], stream=0), seed_keys([0, 1], stream=1)
+    trained, _ = trainer.train_seeds(trainer.init_seeds(agent_keys, environment_keys), 2)
+    save_checkpoint(tmp_path / CHECKPOINT, trained)
+
+    other_keys = seed_keys([5, 6], stream=0), seed_keys([5, 6], stream=1)
+    fresh = trainer.init_seeds(*other_keys)
+    started = load_networks(tmp_path / CHECKPOINT, fresh)
+    for name in ("params", "normalizer"):
+        jax.tree.map(np.testing.assert_array_equal, getattr(started, name), getattr(trained, name))
+    for name in ("optimizer_state", "iteration", "curriculum"):
+        jax.tree.map(np.testing.assert_array_equal, getattr(started, name), getattr(fresh, name))
+
+    reset = load_networks(tmp_path / CHECKPOINT, fresh, reset_action_std_to=0.5)
+    np.testing.assert_allclose(np.exp(reset.params.actor["params"]["log_std"]), 0.5, rtol=1e-6)
+    np.testing.assert_array_equal(
+        reset.params.actor["params"]["Dense_0"]["kernel"],
+        trained.params.actor["params"]["Dense_0"]["kernel"],
+    )
+
+    three_seeds = trainer.init_seeds(seed_keys([0, 1, 2], stream=0), seed_keys([0, 1, 2], stream=1))
+    with pytest.raises(ValueError, match="number of seeds"):
+        load_networks(tmp_path / CHECKPOINT, three_seeds)
+
+
 def test_checkpoint_round_trip(tmp_path):
     config = dataclasses.replace(load("ppo", "default", PPOConfig), **TINY_PPO)
     trainer = PPOTrainer(make_env(tiny_bank(), 4), config)
@@ -109,6 +153,8 @@ def test_experiment_runs_and_resumes(tmp_path):
         wandb_project="cf_avoid_rl",
         wandb_mode="disabled",
         resume=None,
+        initialize_from=None,
+        reset_action_std=False,
     )
     config = TrainConfig(
         drone=load("drone", "cf21B_500", DroneConfig),
@@ -138,3 +184,21 @@ def test_experiment_runs_and_resumes(tmp_path):
     for seed in ("agent0-environment0", "agent1-environment1"):
         iterations = [int(row["iteration"]) for row in metrics if row["seed"] == seed]
         assert iterations == [1, 2, 3, 4, 5, 6]
+        wall_times = [float(row["wall_time"]) for row in metrics if row["seed"] == seed]
+        assert wall_times == sorted(wall_times)  # the resumed run keeps counting
+
+    # A new run can start from the networks of this one.
+    new_dir = tmp_path / "new_run"
+    new_dir.mkdir()
+    run_experiment(
+        dataclasses.replace(
+            config,
+            experiment=dataclasses.replace(
+                experiment, initialize_from=str(run_dir), reset_action_std=True
+            ),
+        ),
+        new_dir,
+    )
+    metrics = read_csv(new_dir / "metrics.csv")
+    iterations = [int(row["iteration"]) for row in metrics if row["seed"] == "agent0-environment0"]
+    assert iterations == [1, 2, 3, 4]  # a new run: the iteration count starts again

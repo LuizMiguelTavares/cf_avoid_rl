@@ -17,3 +17,5 @@ evaluation_bank: scenarios/evaluation.npz
 wandb_project: cf_avoid_rl
 wandb_mode: online  # offline (upload later with `uv run wandb sync`) or disabled
 resume: null
+initialize_from: null  # folder of another run: start from its networks and observation normalization
+reset_action_std: false  # with initialize_from: true starts the action std at ppo.initial_action_std

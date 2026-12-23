@@ -133,6 +133,8 @@ class ExperimentConfig:
     wandb_project: str
     wandb_mode: str  # online, offline (sync later with `wandb sync`) or disabled
     resume: str | None  # folder of a run to continue from its last checkpoint
+    initialize_from: str | None  # folder of another run: start from its networks (a new run)
+    reset_action_std: bool  # with initialize_from: the action std starts at ppo.initial_action_std
 
 
 @dataclass
